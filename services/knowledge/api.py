@@ -1,0 +1,60 @@
+import asyncio
+import logging
+import os
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from typing import Annotated
+
+import psycopg
+from fastapi import FastAPI, Request, status
+from fastapi.responses import JSONResponse
+from pydantic import Field
+
+from services.evidence_contracts import CollectionReport, EvidenceCard, SearchQuery
+from services.validation_contracts import Readiness
+from services.verdict.contracts import Evidence
+
+from .repository import EvidenceRepository
+
+logger = logging.getLogger(__name__)
+
+
+def create_app(repository: EvidenceRepository) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        await asyncio.to_thread(repository.initialize)
+        yield
+
+    api = FastAPI(title="Idea Evidence Store", lifespan=lifespan)
+
+    @api.exception_handler(psycopg.Error)
+    async def database_error(_: Request, exc: psycopg.Error) -> JSONResponse:
+        logger.warning("Evidence storage operation failed (%s)", type(exc).__name__)
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content={"detail": "Evidence storage is temporarily unavailable."},
+        )
+
+    @api.get("/health")
+    def health() -> dict[str, str]:
+        return {"status": "alive"}
+
+    @api.get("/ready")
+    def ready() -> Readiness:
+        repository.check_ready()
+        return Readiness()
+
+    @api.post("/ingest")
+    def ingest(cards: Annotated[list[EvidenceCard], Field(min_length=1, max_length=100)]) -> CollectionReport:
+        return repository.ingest(cards)
+
+    @api.post("/search")
+    def search(query: SearchQuery) -> list[Evidence]:
+        return list(repository.search(query))
+
+    return api
+
+
+app = create_app(EvidenceRepository(
+    os.environ.get("EVIDENCE_DATABASE_URL", "postgresql://idea_evidence@127.0.0.1:5432/idea_evidence")
+))

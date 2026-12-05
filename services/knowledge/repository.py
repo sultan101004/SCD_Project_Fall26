@@ -1,0 +1,89 @@
+from pathlib import Path
+
+import psycopg
+from psycopg.types.json import Jsonb
+
+from services.evidence_contracts import CollectionReport, EvidenceCard, SearchQuery
+
+SCHEMA = Path(__file__).with_name("schema.sql")
+
+SEARCH_SQL = """
+WITH tokens AS (
+    SELECT lexeme
+    FROM unnest(tsvector_to_array(to_tsvector('english', %s))) AS token(lexeme)
+    WHERE length(lexeme) >= 3
+), search AS (
+    SELECT array_agg(lexeme) AS terms,
+           to_tsquery('simple', string_agg(quote_literal(lexeme), ' | ')) AS query
+    FROM tokens
+), matches AS (
+    SELECT payload, published_at, card_id, payload ->> 'source' AS source,
+           COALESCE(NULLIF(payload ->> 'project_key', ''), card_id) AS project,
+           ts_rank_cd(document, search.query, 32) AS rank,
+           cardinality(search.terms) AS query_size,
+           (SELECT count(*) FROM unnest(search.terms) AS term
+            WHERE term = ANY(tsvector_to_array(document))) AS matched_terms
+    FROM evidence_cards CROSS JOIN search
+    WHERE document @@ search.query
+), ranked AS (
+    SELECT *, max(matched_terms) OVER (PARTITION BY source) AS strongest_match
+    FROM matches
+), distinct_projects AS (
+    SELECT *, row_number() OVER (
+        PARTITION BY project ORDER BY matched_terms DESC, rank DESC, published_at DESC, card_id
+    ) AS project_order
+    FROM ranked
+    WHERE matched_terms >= GREATEST(LEAST(2, query_size), ceil(strongest_match * 0.6))
+), by_platform AS (
+    SELECT *, row_number() OVER (
+        PARTITION BY source ORDER BY rank DESC, published_at DESC, card_id
+    ) AS source_order
+    FROM distinct_projects WHERE project_order = 1
+)
+SELECT payload
+FROM by_platform
+ORDER BY source_order, rank DESC, published_at DESC, card_id
+LIMIT %s
+"""
+
+
+class EvidenceRepository:
+    def __init__(self, database_url: str) -> None:
+        self.database_url = database_url
+
+    def connect(self) -> psycopg.Connection[tuple[object, ...]]:
+        return psycopg.connect(self.database_url, connect_timeout=2, options="-c statement_timeout=3000")
+
+    def initialize(self) -> None:
+        with self.connect() as connection:
+            connection.execute("SELECT pg_advisory_xact_lock(hashtext('idea-validator-evidence-schema'))")
+            connection.execute(SCHEMA.read_text(encoding="utf-8"))
+
+    def check_ready(self) -> None:
+        with self.connect() as connection:
+            connection.execute("SELECT 1 FROM evidence_cards LIMIT 1")
+
+    def ingest(self, cards: list[EvidenceCard]) -> CollectionReport:
+        unique = {card.card_id: card for card in cards}
+        with self.connect() as connection, connection.cursor() as cursor:
+            cursor.executemany(
+                """
+                INSERT INTO evidence_cards (card_id, published_at, payload)
+                VALUES (%s, %s, %s)
+                ON CONFLICT (card_id) DO UPDATE
+                SET published_at = EXCLUDED.published_at, payload = EXCLUDED.payload
+                """,
+                [
+                    (card.card_id, card.published_at, Jsonb(card.model_dump(mode="json")))
+                    for card in sorted(unique.values(), key=lambda item: item.card_id)
+                ],
+            )
+            row = connection.execute("SELECT count(*) FROM evidence_cards").fetchone()
+            if row is None or not isinstance(row[0], int):
+                raise RuntimeError("Could not count evidence cards.")
+            return CollectionReport(saved=len(unique), total=row[0])
+
+    def search(self, search: SearchQuery) -> list[EvidenceCard]:
+        with self.connect() as connection:
+            rows = connection.execute(SEARCH_SQL, (search.query, search.limit)).fetchall()
+        return [EvidenceCard.model_validate(row[0]) for row in rows]
