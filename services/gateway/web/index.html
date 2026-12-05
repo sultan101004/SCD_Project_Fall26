@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Validate an idea · Idea Validator</title>
+  <link rel="stylesheet" href="/assets/styles.css">
+  <script type="module" src="/assets/validate.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="shell header-actions">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">✓</span>
+        Idea Validator
+      </div>
+      <div class="account-menu">
+        <span id="account-email" class="account-email" hidden></span>
+        <button class="secondary" id="sign-in-button" type="button">Sign in</button>
+        <button class="secondary" id="sign-out-button" type="button" hidden>Sign out</button>
+        <p id="account-error" class="form-error" role="alert" hidden></p>
+      </div>
+    </div>
+  </header>
+  <main class="shell workspace">
+    <div class="intro">
+      <h1>Validate an idea</h1>
+      <p>Try the sample or save an idea of your own.</p>
+    </div>
+
+    <div class="layout">
+      <div class="setup">
+        <section class="surface ideas-panel" id="ideas-panel" aria-label="Choose an idea" hidden>
+          <fieldset id="idea-picker" disabled>
+            <div class="idea-picker-row">
+              <div>
+                <label for="idea-select">Idea</label>
+                <select id="idea-select"><option value="">Sample idea</option></select>
+              </div>
+              <button class="secondary" id="new-idea-button" type="button">New idea</button>
+            </div>
+            <div class="idea-picker-row" id="version-controls" hidden>
+              <div>
+                <label for="version-select">Version</label>
+                <select id="version-select"></select>
+              </div>
+              <button class="secondary" id="edit-idea-button" type="button">Edit latest</button>
+            </div>
+          </fieldset>
+          <p class="profile-status" id="idea-picker-message" role="status" hidden></p>
+        </section>
+        <section class="idea" aria-labelledby="idea-title">
+          <p class="label" id="idea-label">Sample idea</p>
+          <h2 id="idea-title">Loading example…</h2>
+          <p class="idea-problem" id="idea-description"></p>
+          <p class="estimate" id="idea-users-row" hidden><strong>Target users</strong> <span id="idea-users"></span></p>
+          <p class="estimate" id="idea-estimate" hidden>
+            <strong id="estimated-hours"></strong> estimated build hours
+          </p>
+          <p class="estimate" id="idea-estimate-missing" hidden>Build estimate needed. Use Edit latest to add tasks.</p>
+          <p class="estimate" id="idea-risk" hidden><strong>Legal and safety review</strong> <span id="idea-risk-status"></span></p>
+        </section>
+
+        <form class="surface profile" id="profile">
+          <h2 id="profile-title">Guest profile</h2>
+          <p class="hint" id="guest-note">Sign in to keep your own settings.</p>
+          <fieldset id="profile-fields" disabled>
+            <label for="goal">Project goal</label>
+            <select id="goal" name="goal" required>
+              <option value="portfolio">Portfolio</option>
+              <option value="course_project">Course project</option>
+              <option value="startup">Startup</option>
+            </select>
+            <label for="hours">Available build hours</label>
+            <input id="hours" name="available_hours" type="number" min="0" step="any" required
+                   aria-describedby="hours-hint">
+            <p class="hint" id="hours-hint">Your total hours across the whole project.</p>
+            <div class="profile-actions">
+              <button id="validate-button" type="submit">Run validation <span aria-hidden="true">→</span></button>
+              <button class="secondary" id="save-profile-button" type="submit">Save profile</button>
+            </div>
+          </fieldset>
+          <p id="profile-status" class="profile-status" role="status" hidden></p>
+          <p id="form-error" class="form-error" role="alert" tabindex="-1" hidden></p>
+        </form>
+        <section class="surface history" id="history-panel" aria-labelledby="history-title" hidden>
+          <h2 id="history-title">Run history</h2>
+          <p class="hint history-message" id="history-status" role="status"></p>
+          <ul class="history-list" id="history-list"></ul>
+          <button class="secondary history-more" id="history-more" type="button" hidden>Load older runs</button>
+        </section>
+      </div>
+
+      <section class="surface result" aria-labelledby="verdict-title">
+        <header class="result-header">
+          <h2 id="verdict-title" tabindex="-1">Verdict</h2>
+          <span class="pill" id="verdict-badge" hidden></span>
+        </header>
+        <p id="run-status" class="status-message" role="status" hidden></p>
+        <div class="empty" id="empty-state">
+          <p>Your verdict will appear here after you run validation.</p>
+          <p>The engine checks the evidence, your hours, risk, and existing alternatives before it calculates a score.</p>
+        </div>
+
+        <div id="verdict-card" hidden>
+          <p id="run-idea" class="run-idea" hidden></p>
+          <p id="run-profile" class="hint run-profile"></p>
+          <p id="verdict-reason" class="reason"></p>
+          <dl class="metrics">
+            <div><dt>Score</dt><dd id="total-score"></dd></div>
+            <div><dt>Confidence</dt><dd id="confidence"></dd></div>
+            <div><dt>Stability</dt><dd id="stability"></dd></div>
+          </dl>
+          <h3>Required checks</h3>
+          <ul class="checks" id="gate-checks"></ul>
+          <p class="hint review-summary" id="run-risk-review" hidden></p>
+          <p class="hint review-summary" id="run-alternative-review" hidden></p>
+          <details class="detail evidence" id="evidence-section">
+            <summary id="evidence-title">Evidence</summary>
+            <p id="evidence-summary" class="hint"></p>
+            <ul id="evidence-list"></ul>
+          </details>
+          <h3>Dimension scores</h3>
+          <p class="hint" id="score-hint"></p>
+          <div id="dimension-scores"></div>
+          <details class="detail" id="sensitivity-section" hidden>
+            <summary>What could flip this verdict?</summary>
+            <p id="sensitivity-note" class="hint"></p>
+            <ul id="sensitivity-flips"></ul>
+          </details>
+          <div class="what-if" id="what-if" hidden>
+            <h3>What could improve the result?</h3>
+            <p id="what-if-text"></p>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+  <dialog class="auth-dialog idea-dialog" id="idea-dialog" aria-labelledby="idea-dialog-title">
+    <div class="dialog-header">
+      <h2 id="idea-dialog-title">New idea</h2>
+      <button class="text-button" id="close-idea-dialog" type="button" aria-label="Close">✕</button>
+    </div>
+    <form id="idea-form">
+      <fieldset id="idea-draft-fields">
+        <label for="draft-title">Title</label>
+        <input id="draft-title" name="title" maxlength="120" required autofocus>
+        <label for="draft-problem">Problem</label>
+        <textarea id="draft-problem" name="problem" rows="4" maxlength="1500" required></textarea>
+        <label for="draft-users">Target users</label>
+        <input id="draft-users" name="target_users" maxlength="300" required>
+        <section class="idea-editor-section" aria-labelledby="build-estimate-title">
+          <div class="build-editor-heading">
+            <h3 id="build-estimate-title">Build estimate</h3>
+            <output id="build-estimate-total" hidden></output>
+          </div>
+          <p class="hint">Add the tasks needed for this version and estimate the hours for each.</p>
+          <div id="build-tasks"></div>
+          <button class="secondary" id="add-build-task" type="button">Add task</button>
+        </section>
+        <section class="idea-editor-section" aria-labelledby="risk-review-title">
+          <h3 id="risk-review-title">Legal and safety review</h3>
+          <p class="hint" id="risk-review-hint">For this version, check whose data you would use, whether you have permission, and who could be harmed.</p>
+          <label for="draft-risk-status">Your assessment</label>
+          <select id="draft-risk-status" aria-describedby="risk-review-hint">
+            <option value="">Review pending</option>
+            <option value="no_blocker">No blocker found</option>
+            <option value="blocker">Blocker found</option>
+          </select>
+          <div id="risk-note-field" hidden>
+            <label for="draft-risk-note">Review note</label>
+            <textarea id="draft-risk-note" rows="2" maxlength="500" aria-describedby="risk-note-hint"></textarea>
+            <p class="hint" id="risk-note-hint">Summarize what you checked or name the blocker.</p>
+          </div>
+        </section>
+        <section class="idea-editor-section" aria-labelledby="alternatives-title">
+          <h3 id="alternatives-title">Existing alternatives</h3>
+          <p class="hint" id="alternatives-hint">Pick a close product from your run’s retrieved evidence. Compare who it serves and what it does.</p>
+          <label for="draft-alternative-finding">Comparison finding</label>
+          <select id="draft-alternative-finding" aria-describedby="alternatives-hint">
+            <option value="">Comparison pending</option>
+            <option value="distinct">Different users or core features</option>
+            <option value="overlap_no_gap">Same users and features, no meaningful gap</option>
+            <option value="overlap_with_gap">Same users and features, meaningful gap</option>
+          </select>
+          <div id="alternative-fields" hidden>
+            <label for="draft-alternative-product">Product name</label>
+            <input id="draft-alternative-product" maxlength="120">
+            <label for="draft-alternative-source">Retrieved source URL</label>
+            <input id="draft-alternative-source" type="url" maxlength="2083">
+            <label for="draft-alternative-note">Comparison note</label>
+            <textarea id="draft-alternative-note" rows="2" maxlength="500" aria-describedby="alternative-note-hint"></textarea>
+            <p class="hint" id="alternative-note-hint">Explain the overlap, or name what your version would do for users that the existing product leaves out.</p>
+          </div>
+        </section>
+        <button id="save-idea" class="dialog-submit" type="submit">Save idea</button>
+      </fieldset>
+      <p class="form-error" id="idea-form-error" role="alert" hidden></p>
+    </form>
+  </dialog>
+  <dialog class="auth-dialog" id="auth-dialog" aria-labelledby="auth-title">
+    <div class="dialog-header">
+      <h2 id="auth-title">Sign in</h2>
+      <button id="close-auth" type="button" class="text-button" aria-label="Close">✕</button>
+    </div>
+    <form id="auth-form">
+      <fieldset id="auth-fields">
+        <label for="auth-email">Email</label>
+        <input id="auth-email" name="email" type="email" maxlength="254" autocomplete="username" required autofocus>
+        <label for="auth-password">Password</label>
+        <input id="auth-password" name="password" type="password" maxlength="128" autocomplete="current-password"
+               aria-describedby="password-hint" required>
+        <p id="password-hint" class="hint" hidden>Use at least 15 characters.</p>
+        <button id="auth-submit" type="submit">Sign in</button>
+      </fieldset>
+      <p class="form-error" id="auth-error" role="alert" hidden></p>
+    </form>
+    <button class="text-button mode-toggle" id="auth-mode" type="button">Create an account</button>
+  </dialog>
+</body>
+</html>

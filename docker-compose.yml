@@ -1,0 +1,170 @@
+name: idea-validator
+
+x-postgres-image: &postgres-image postgres:18.6@sha256:edb0c08dc33befd0262ab3b5cf1c4f3f8cfd8b09e88c05b45adee29d6761ddb6
+
+x-api-healthcheck: &api-healthcheck
+  test:
+    - CMD
+    - python
+    - -c
+    - from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/ready', timeout=5).close()
+  interval: 5s
+  timeout: 6s
+  start_period: 5s
+  retries: 8
+
+services:
+  gateway:
+    image: idea-validator-gateway:dev
+    build:
+      context: .
+      dockerfile: services/gateway/Dockerfile
+    environment:
+      ORCHESTRATOR_URL: http://orchestrator:8000
+      PROFILE_URL: http://profiles:8000
+      AUTH_COOKIE_SECURE: "${AUTH_COOKIE_SECURE:-0}"
+    ports:
+      - "127.0.0.1:${VALIDATE_PORT:-8080}:8000"
+    read_only: true
+    healthcheck: *api-healthcheck
+    depends_on:
+      orchestrator:
+        condition: service_healthy
+      profiles:
+        condition: service_healthy
+
+  orchestrator:
+    image: idea-validator-orchestrator:dev
+    build:
+      context: .
+      dockerfile: services/orchestrator/Dockerfile
+    environment:
+      VERDICT_URL: http://verdict:8000
+      PROFILE_URL: http://profiles:8000
+      KNOWLEDGE_URL: http://knowledge:8000
+    networks:
+      - default
+      - evidence_api
+    read_only: true
+    healthcheck: *api-healthcheck
+    depends_on:
+      verdict:
+        condition: service_healthy
+      profiles:
+        condition: service_healthy
+      knowledge:
+        condition: service_healthy
+
+  verdict:
+    image: idea-validator-verdict:dev
+    build:
+      context: .
+      dockerfile: services/verdict/Dockerfile
+    read_only: true
+    healthcheck: *api-healthcheck
+
+  profiles:
+    image: idea-validator-profiles:dev
+    build:
+      context: .
+      dockerfile: services/profiles/Dockerfile
+    environment:
+      DATABASE_URL: postgresql://idea_validator@profile-db:5432/idea_validator
+    networks:
+      - default
+      - profile_storage
+    read_only: true
+    healthcheck: *api-healthcheck
+    depends_on:
+      profile-db:
+        condition: service_healthy
+
+  profile-db:
+    image: *postgres-image
+    environment:
+      POSTGRES_USER: idea_validator
+      POSTGRES_DB: idea_validator
+      # The development database is only reachable on the private profile network.
+      POSTGRES_HOST_AUTH_METHOD: trust
+    networks:
+      - profile_storage
+    volumes:
+      - profile_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "idea_validator", "-d", "idea_validator"]
+      interval: 5s
+      timeout: 3s
+      retries: 8
+
+  knowledge:
+    image: idea-validator-knowledge:dev
+    build:
+      context: .
+      dockerfile: services/knowledge/Dockerfile
+    environment:
+      EVIDENCE_DATABASE_URL: postgresql://idea_evidence@knowledge-db:5432/idea_evidence
+    networks:
+      - evidence_api
+      - evidence_storage
+    read_only: true
+    healthcheck: *api-healthcheck
+    depends_on:
+      knowledge-db:
+        condition: service_healthy
+
+  knowledge-db:
+    image: *postgres-image
+    environment:
+      POSTGRES_USER: idea_evidence
+      POSTGRES_DB: idea_evidence
+      POSTGRES_HOST_AUTH_METHOD: trust
+    networks:
+      - evidence_storage
+    volumes:
+      - evidence_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "idea_evidence", "-d", "idea_evidence"]
+      interval: 5s
+      timeout: 3s
+      retries: 8
+
+  tools:
+    image: idea-validator-tools:dev
+    build:
+      context: .
+      dockerfile: services/tools/Dockerfile
+    networks:
+      - default
+      - evidence_api
+    read_only: true
+    healthcheck: *api-healthcheck
+
+  scout:
+    image: idea-validator-scout:dev
+    profiles: ["collect"]
+    build:
+      context: .
+      dockerfile: services/scout/Dockerfile
+    environment:
+      TOOL_URL: http://tools:8000
+      KNOWLEDGE_URL: http://knowledge:8000
+    networks:
+      - evidence_api
+    read_only: true
+    depends_on:
+      tools:
+        condition: service_healthy
+      knowledge:
+        condition: service_healthy
+
+networks:
+  profile_storage:
+    internal: true
+  evidence_storage:
+    internal: true
+  evidence_api:
+    internal: true
+
+volumes:
+  profile_data:
+  evidence_data:

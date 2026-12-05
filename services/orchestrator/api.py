@@ -1,0 +1,256 @@
+import asyncio
+import logging
+import os
+from pathlib import Path
+from typing import Annotated
+from uuid import UUID, uuid4
+
+import httpx
+from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, status
+from pydantic import TypeAdapter
+
+from services.evidence_contracts import SearchQuery
+from services.orchestrator.demand import score_demand_pain
+from services.validation_contracts import (
+    ActiveRun,
+    CompletedRun,
+    ExampleIdea,
+    FailedRun,
+    IdeaVersion,
+    IdeaVersionRef,
+    Readiness,
+    RunAccepted,
+    RunIdea,
+    TerminalRun,
+    ValidationRequest,
+    ValidationRun,
+)
+from services.verdict.contracts import (
+    Dimension,
+    DimensionScore,
+    Evidence,
+    GateFacts,
+    Profile,
+    VerdictCard,
+    VerdictRequest,
+)
+
+EXAMPLE_PATH = Path(__file__).resolve().parents[2] / "examples" / "worked_example.json"
+RunOwner = Annotated[UUID | None, Header()]
+logger = logging.getLogger(__name__)
+EVIDENCE_SCHEMA = TypeAdapter(list[Evidence])
+
+
+def original_idea_request(run: ActiveRun, idea: IdeaVersion, evidence: list[Evidence]) -> VerdictRequest:
+    risk = idea.risk_review
+    alternative = idea.alternative_review
+    source = next((item for item in evidence if alternative is not None and item.url == alternative.source_url), None)
+    overlap = alternative if alternative is not None and alternative.finding != "distinct" else None
+    differentiation = None
+    if overlap is not None and source is not None:
+        differentiation = DimensionScore(
+            dimension=Dimension.DIFFERENTIATION,
+            score=3 if overlap.finding == "overlap_with_gap" else 2,
+            confidence=0,
+            evidence_ids=[source.evidence_id],
+            reason=f"Your comparison with {overlap.product} · {overlap.note}",
+            rubric_version="alternative-comparison@v1",
+            model="student-review",
+        )
+    scores = {Dimension.DEMAND: score_demand_pain(idea.problem, evidence)}
+    if differentiation is not None:
+        scores[Dimension.DIFFERENTIATION] = differentiation
+    for dimension in Dimension:
+        if dimension not in scores:
+            scores[dimension] = DimensionScore(
+                dimension=dimension,
+                score=None,
+                confidence=0,
+                evidence_ids=[],
+                reason="This dimension is waiting for its evidence scorer.",
+                rubric_version="unscored@v1",
+                model="unscored",
+            )
+    return VerdictRequest(
+        run_id=str(run.run_id),
+        idea_id=str(idea.idea_id),
+        version=idea.version,
+        profile=run.profile,
+        facts=GateFacts(
+            estimated_hours=idea.estimated_hours,
+            risk_blocker=risk.note if risk is not None and risk.status == "blocker" else None,
+            duplicate_product=overlap.product if overlap is not None else None,
+            risk_assessed=risk is not None,
+            duplicate_assessed=source is not None,
+        ),
+        evidence=evidence,
+        rubric_set_version="idea-validation@v1",
+        scores=[scores[dimension] for dimension in Dimension],
+    )
+
+
+def create_app(
+    verdict_url: str,
+    transport: httpx.AsyncBaseTransport | None = None,
+    *,
+    profile_url: str = "http://127.0.0.1:8003",
+    profile_transport: httpx.AsyncBaseTransport | None = None,
+    knowledge_url: str = "http://127.0.0.1:8004",
+    knowledge_transport: httpx.AsyncBaseTransport | None = None,
+) -> FastAPI:
+    api = FastAPI(title="Validate Orchestrator")
+    example = VerdictRequest.model_validate_json(EXAMPLE_PATH.read_bytes())
+
+    async def load_idea(reference: IdeaVersionRef, owner: UUID | None) -> IdeaVersion:
+        if owner is None:
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sign in to validate your own ideas.")
+        try:
+            async with httpx.AsyncClient(
+                base_url=profile_url, timeout=2, trust_env=False, transport=profile_transport
+            ) as client:
+                response = await client.get(
+                    f"/ideas/{reference.idea_id}/versions/{reference.version}",
+                    headers={"X-Run-Owner": str(owner)},
+                )
+                response.raise_for_status()
+                version = IdeaVersion.model_validate_json(response.content)
+                if (version.idea_id, version.version) != (reference.idea_id, reference.version):
+                    raise ValueError("Idea storage returned an unexpected version.")
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code == 404:
+                raise HTTPException(status.HTTP_404_NOT_FOUND, "Idea version was not found.") from exc
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Could not load this idea version.") from exc
+        except (httpx.RequestError, ValueError) as exc:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Could not load this idea version.") from exc
+        return version
+
+    async def search_evidence(idea: IdeaVersion) -> list[Evidence]:
+        query = SearchQuery(query=f"{idea.title} {idea.problem} {idea.target_users}")
+        async with httpx.AsyncClient(
+            base_url=knowledge_url, timeout=4, trust_env=False, transport=knowledge_transport
+        ) as client:
+            response = await client.post("/search", json=query.model_dump(mode="json"))
+            response.raise_for_status()
+            return EVIDENCE_SCHEMA.validate_json(response.content)
+
+    async def store_run(method: str, path: str, run: ValidationRun, owner: UUID | None) -> None:
+        headers = {"X-Run-Owner": str(owner)} if owner is not None else {}
+        async with httpx.AsyncClient(
+            base_url=profile_url, timeout=2, trust_env=False, transport=profile_transport
+        ) as client:
+            for attempt in range(2):
+                try:
+                    response = await client.request(method, path, json=run.model_dump(mode="json"), headers=headers)
+                    response.raise_for_status()
+                except httpx.RequestError:
+                    if attempt == 1:
+                        raise
+                else:
+                    if method == "POST" and RunAccepted.model_validate_json(response.content).run_id != run.run_id:
+                        raise ValueError("Run storage returned an unexpected run ID")
+                    return
+
+    async def evaluate(run: ActiveRun, version: IdeaVersion | None) -> TerminalRun:
+        if version is None:
+            request = example.model_copy(update={"profile": run.profile, "run_id": str(run.run_id)})
+        else:
+            try:
+                request = original_idea_request(run, version, await search_evidence(version))
+            except (httpx.HTTPError, ValueError) as exc:
+                logger.warning("Evidence search failed for run %s (%s)", run.run_id, type(exc).__name__)
+                return FailedRun(
+                    run_id=run.run_id,
+                    profile=run.profile,
+                    idea=run.idea,
+                    error="The evidence search service could not complete this run.",
+                )
+        try:
+            async with httpx.AsyncClient(
+                base_url=verdict_url, timeout=5, trust_env=False, transport=transport
+            ) as client:
+                response = await client.post("/verdict", json=request.model_dump(mode="json"))
+                response.raise_for_status()
+                card = VerdictCard.model_validate_json(response.content)
+                if (card.run_id, card.idea_id, card.version) != (request.run_id, request.idea_id, request.version):
+                    raise ValueError("Verdict response does not match the current run")
+        except (httpx.HTTPError, ValueError) as exc:
+            logger.warning("Verdict evaluation failed for run %s (%s)", run.run_id, type(exc).__name__)
+            return FailedRun(
+                run_id=run.run_id,
+                profile=run.profile,
+                idea=run.idea,
+                error="The Verdict Engine could not complete this run.",
+            )
+        return CompletedRun(run_id=run.run_id, profile=run.profile, idea=run.idea, verdict=card)
+
+    async def validate(run: ActiveRun, owner: UUID | None, version: IdeaVersion | None) -> None:
+        result = await evaluate(run, version)
+        try:
+            await store_run("PUT", f"/runs/{run.run_id}", result, owner)
+        except httpx.HTTPError as exc:
+            logger.warning("Could not store the result for run %s (%s)", run.run_id, type(exc).__name__)
+
+    @api.get("/health")
+    async def health() -> dict[str, str]:
+        return {"status": "alive"}
+
+    @api.get("/ready")
+    async def ready() -> Readiness:
+        async def check_service(url: str, service_transport: httpx.AsyncBaseTransport | None) -> None:
+            async with httpx.AsyncClient(
+                base_url=url, timeout=2, trust_env=False, transport=service_transport
+            ) as client:
+                response = await client.get("/ready")
+                response.raise_for_status()
+
+        try:
+            await asyncio.gather(
+                check_service(verdict_url, transport),
+                check_service(profile_url, profile_transport),
+                check_service(knowledge_url, knowledge_transport),
+            )
+        except httpx.HTTPError as exc:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Validation is temporarily unavailable.") from exc
+        return Readiness()
+
+    @api.get("/example")
+    async def get_example() -> ExampleIdea:
+        return ExampleIdea(
+            title="Campus Study Spot Finder",
+            description="Help students find a free study room and see when its availability was last confirmed.",
+            estimated_hours=example.facts.estimated_hours,
+            default_profile=example.profile,
+        )
+
+    @api.post("/validate", status_code=status.HTTP_202_ACCEPTED)
+    async def start_run(
+        submission: ValidationRequest, background: BackgroundTasks, x_run_owner: RunOwner = None
+    ) -> RunAccepted:
+        version = await load_idea(submission.idea, x_run_owner) if submission.idea is not None else None
+        idea = None
+        if version is not None:
+            idea = RunIdea(
+                idea_id=version.idea_id,
+                version=version.version,
+                title=version.title,
+                estimated_hours=version.estimated_hours,
+                risk_review=version.risk_review,
+                alternative_review=version.alternative_review,
+            )
+        profile = Profile(goal=submission.goal, available_hours=submission.available_hours)
+        run = ActiveRun(run_id=uuid4(), profile=profile, idea=idea)
+        try:
+            await store_run("POST", "/runs", run, x_run_owner)
+        except (httpx.HTTPError, ValueError) as exc:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Could not start a validation run.") from exc
+        background.add_task(validate, run, x_run_owner, version)
+        return RunAccepted(run_id=run.run_id)
+
+    return api
+
+
+app = create_app(
+    os.environ.get("VERDICT_URL", "http://127.0.0.1:8002"),
+    profile_url=os.environ.get("PROFILE_URL", "http://127.0.0.1:8003"),
+    knowledge_url=os.environ.get("KNOWLEDGE_URL", "http://127.0.0.1:8004"),
+)
