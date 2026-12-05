@@ -1,0 +1,21 @@
+{
+  "idea_id": "idea_example",
+  "version": 1,
+  "run_id": "run_example",
+  "profile": {"goal": "portfolio", "available_hours": 120},
+  "facts": {"estimated_hours": 90, "risk_blocker": null, "duplicate_product": null},
+  "rubric_set_version": "example@v1",
+  "evidence": [
+    {"evidence_id": "card_a#c0", "card_id": "card_a", "source": "hackernews", "independence_key": "publisher-a", "url": "https://example.com/discussion"},
+    {"evidence_id": "card_b#c0", "card_id": "card_b", "source": "github", "independence_key": "publisher-b", "url": "https://example.org/issue"},
+    {"evidence_id": "card_c#c0", "card_id": "card_c", "source": "github", "independence_key": "publisher-c", "url": "https://example.net/repository"}
+  ],
+  "scores": [
+    {"dimension": "demand_pain", "score": 3.5, "confidence": 0.8, "evidence_ids": ["card_a#c0"], "reason": "The sample discussion describes students repeatedly struggling to find a free study room.", "rubric_version": "example@v1", "model": "fixture"},
+    {"dimension": "competition", "score": 2, "confidence": 0.7, "evidence_ids": ["card_b#c0"], "reason": "The sample competitor offers a booking calendar and room search.", "rubric_version": "example@v1", "model": "fixture"},
+    {"dimension": "differentiation", "score": 3, "confidence": 0.8, "evidence_ids": ["card_b#c0"], "reason": "The sample competitor does not show how recently room availability was confirmed.", "rubric_version": "example@v1", "model": "fixture"},
+    {"dimension": "feasibility", "score": 4, "confidence": 0.8, "evidence_ids": ["card_c#c0"], "reason": "The sample prototype limits the first version to a single building and manual room updates.", "rubric_version": "example@v1", "model": "fixture"},
+    {"dimension": "risk", "score": 3.5, "confidence": 0.8, "evidence_ids": ["card_c#c0"], "reason": "The sample prototype can publish room status without tracking individual students.", "rubric_version": "example@v1", "model": "fixture"},
+    {"dimension": "learning", "score": 4.5, "confidence": 0.8, "evidence_ids": ["card_c#c0"], "reason": "The sample build would give students practice designing an API, storing events, and showing live updates.", "rubric_version": "example@v1", "model": "fixture"}
+  ]
+}

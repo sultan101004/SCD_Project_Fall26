@@ -1,0 +1,71 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: verdict
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: verdict
+  template:
+    metadata:
+      labels:
+        app: verdict
+    spec:
+      containers:
+        - name: verdict
+          image: idea-verdict:dev
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            - name: VERDICT_CONFIG_PATH
+              value: /etc/verdict/verdict.json
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 192Mi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: rules
+              mountPath: /etc/verdict
+              readOnly: true
+      volumes:
+        - name: rules
+          configMap:
+            name: verdict-rules
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: verdict
+spec:
+  type: ClusterIP
+  selector:
+    app: verdict
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http

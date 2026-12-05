@@ -1,0 +1,3 @@
+-r ../verdict/requirements.txt
+-r ../requirements-auth.txt
+-r ../requirements-postgres.txt
