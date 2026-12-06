@@ -1,15 +1,37 @@
 import asyncio
 import logging
 import os
+from collections.abc import AsyncGenerator, AsyncIterator
+from contextlib import aclosing
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
 from uuid import UUID, uuid4
 
 import httpx
 from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, status
+from fastapi.responses import PlainTextResponse, StreamingResponse
 from pydantic import TypeAdapter
 
+from services.discover_contracts import (
+    DISCOVER_EVENT_TYPE,
+    DISCOVER_UNAVAILABLE,
+    CritiqueRequest,
+    DiscoverComplete,
+    DiscoverEvent,
+    DiscoverFailed,
+    DiscoverProgress,
+    DiscoverRequest,
+    DiscoverResult,
+    DiscoverStage,
+    IdeaCandidate,
+    IdeationRequest,
+    NicheSignals,
+    RankedDiscoverResult,
+    discover_event_frame,
+)
 from services.evidence_contracts import SearchQuery
+from services.niche_contracts import NicheQuery, NicheReport
 from services.orchestrator.assist import assist_scores
 from services.orchestrator.challenge import challenge
 from services.orchestrator.demand import score_demand_pain
@@ -19,7 +41,9 @@ from services.orchestrator.market import (
     score_competition,
     score_feasibility,
 )
+from services.orchestrator.ranking import rank_candidates
 from services.orchestrator.risk import score_risk
+from services.orchestrator.telemetry import Telemetry
 from services.scoring_contracts import ModelJudgment, ScoreRequest
 from services.validation_contracts import (
     ActiveRun,
@@ -57,7 +81,9 @@ EVIDENCE_SCHEMA = TypeAdapter(list[Evidence])
 RUN_SCHEMA = TypeAdapter[ValidationRun](ValidationRun)
 
 
-def original_idea_request(run: ActiveRun, idea: IdeaVersion, evidence: list[Evidence]) -> VerdictRequest:
+def original_idea_request(
+    run: ActiveRun, idea: IdeaVersion, evidence: list[Evidence], *, provisional_estimate: bool = False
+) -> VerdictRequest:
     risk = idea.risk_review
     alternative = idea.alternative_review
     source = next((item for item in evidence if alternative is not None and item.url == alternative.source_url), None)
@@ -78,7 +104,9 @@ def original_idea_request(run: ActiveRun, idea: IdeaVersion, evidence: list[Evid
     scores = {
         Dimension.DEMAND: score_demand_pain(idea.problem, evidence),
         Dimension.COMPETITION: score_competition(idea, evidence),
-        Dimension.FEASIBILITY: score_feasibility(idea, run.profile.available_hours, evidence),
+        Dimension.FEASIBILITY: score_feasibility(
+            idea, run.profile.available_hours, evidence, provisional_estimate=provisional_estimate,
+        ),
         Dimension.RISK: score_risk(idea, evidence),
         Dimension.LEARNING: score_learning(idea, run.profile.goal, evidence),
     }
@@ -123,9 +151,101 @@ def create_app(
     knowledge_transport: httpx.AsyncBaseTransport | None = None,
     scorer_url: str | None = None,
     scorer_transport: httpx.AsyncBaseTransport | None = None,
+    niches_url: str = "http://127.0.0.1:8006",
+    niches_transport: httpx.AsyncBaseTransport | None = None,
+    ideation_url: str = "http://127.0.0.1:8007",
+    ideation_transport: httpx.AsyncBaseTransport | None = None,
+    critic_url: str = "http://127.0.0.1:8008",
+    critic_transport: httpx.AsyncBaseTransport | None = None,
 ) -> FastAPI:
-    api = FastAPI(title="Validate Orchestrator")
+    api = FastAPI(title="Idea Orchestrator")
+    telemetry = Telemetry()
+
+    @api.get("/metrics", response_class=PlainTextResponse)
+    async def metrics() -> str:
+        return telemetry.prometheus()
+
     example = VerdictRequest.model_validate_json(EXAMPLE_PATH.read_bytes())
+
+    async def discover_events(request: DiscoverRequest) -> AsyncGenerator[DiscoverEvent, None]:
+        query = NicheQuery(niche=request.niche)
+        trace_id = uuid4()
+        try:
+            yield DiscoverProgress(stage=DiscoverStage.EVIDENCE)
+            with telemetry.step(trace_id, "discover", DiscoverStage.EVIDENCE.value):
+                async with httpx.AsyncClient(
+                    base_url=niches_url, timeout=4, trust_env=False, transport=niches_transport
+                ) as client:
+                    response = await client.post("/niches", json=query.model_dump(mode="json"))
+                    report = NicheReport.model_validate_json(response.raise_for_status().content)
+
+            yield DiscoverProgress(stage=DiscoverStage.IDEATION)
+            with telemetry.step(trace_id, "discover", DiscoverStage.IDEATION.value):
+                ideas = IdeationRequest(
+                    profile=request.profile,
+                    niches=[NicheSignals(niche=niche.niche, gap_signals=niche.gap_signals) for niche in report.niches],
+                )
+                async with httpx.AsyncClient(
+                    base_url=ideation_url, timeout=2, trust_env=False, transport=ideation_transport
+                ) as client:
+                    response = await client.post("/propose", json=ideas.model_dump(mode="json"))
+                    proposals = DiscoverResult.model_validate_json(response.raise_for_status().content)
+            if not proposals.candidates:
+                yield DiscoverComplete(result=RankedDiscoverResult(
+                    profile=request.profile, candidates=[], reason=proposals.reason,
+                ))
+                return
+
+            yield DiscoverProgress(stage=DiscoverStage.CRITIQUE)
+            with telemetry.step(trace_id, "discover", DiscoverStage.CRITIQUE.value):
+                critique = CritiqueRequest(
+                    proposals=proposals,
+                    niche_evidence={
+                        niche.niche: [*(signal.evidence for signal in niche.gap_signals), *niche.evidence]
+                        for niche in report.niches
+                    },
+                )
+                async with httpx.AsyncClient(
+                    base_url=critic_url, timeout=2, trust_env=False, transport=critic_transport
+                ) as client:
+                    response = await client.post("/check", json=critique.model_dump(mode="json"))
+                    reviewed = DiscoverResult.model_validate_json(response.raise_for_status().content)
+
+            previews = []
+            if reviewed.candidates:
+                yield DiscoverProgress(stage=DiscoverStage.VALIDATION)
+                with telemetry.step(trace_id, "discover", DiscoverStage.VALIDATION.value):
+                    previews = await asyncio.gather(
+                        *(preview_candidate(candidate, request.profile) for candidate in reviewed.candidates)
+                    )
+            yield DiscoverComplete(result=RankedDiscoverResult(
+                profile=request.profile,
+                candidates=rank_candidates(list(zip(reviewed.candidates, previews, strict=True))),
+                rejected=reviewed.rejected,
+                reason=reviewed.reason,
+            ))
+        except (httpx.HTTPError, ValueError) as exc:
+            logger.warning("Discovery failed (%s)", type(exc).__name__)
+            yield DiscoverFailed()
+
+    @api.post("/discover")
+    async def discover(request: DiscoverRequest) -> RankedDiscoverResult:
+        async with aclosing(discover_events(request)) as events:
+            async for event in events:
+                if isinstance(event, DiscoverComplete):
+                    return event.result
+                if isinstance(event, DiscoverFailed):
+                    break
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, DISCOVER_UNAVAILABLE)
+
+    @api.post("/discover/events", response_class=StreamingResponse)
+    async def stream_discovery(request: DiscoverRequest) -> StreamingResponse:
+        async def frames() -> AsyncIterator[str]:
+            async with aclosing(discover_events(request)) as events:
+                async for event in events:
+                    yield discover_event_frame(event)
+
+        return StreamingResponse(frames(), media_type=DISCOVER_EVENT_TYPE, headers={"Cache-Control": "no-store"})
 
     async def load_idea(reference: IdeaVersionRef, owner: UUID | None) -> IdeaVersion:
         if owner is None:
@@ -186,16 +306,28 @@ def create_app(
                         raise ValueError("Run storage returned an unexpected run ID")
                     return
 
+    async def request_verdict(request: VerdictRequest) -> VerdictCard:
+        async with httpx.AsyncClient(
+            base_url=verdict_url, timeout=5, trust_env=False, transport=transport
+        ) as client:
+            response = await client.post("/verdict", json=request.model_dump(mode="json"))
+            card = VerdictCard.model_validate_json(response.raise_for_status().content)
+        if (card.run_id, card.idea_id, card.version) != (request.run_id, request.idea_id, request.version):
+            raise ValueError("Verdict response does not match the current run")
+        return card
+
+    async def preview_candidate(candidate: IdeaCandidate, profile: Profile) -> VerdictCard:
+        # Draft previews use a transient identity and leave student assessments pending.
+        draft = candidate.draft.model_dump(exclude={"risk_review", "alternative_review", "whatif"})
+        idea = IdeaVersion(**draft, idea_id=uuid4(), version=1, created_at=datetime.now(UTC))
+        evidence = await search_evidence(idea)
+        run = ActiveRun(run_id=uuid4(), profile=profile)
+        return await request_verdict(original_idea_request(run, idea, evidence, provisional_estimate=True))
+
     async def decide(run: ActiveRun, request: VerdictRequest) -> TerminalRun:
         try:
-            async with httpx.AsyncClient(
-                base_url=verdict_url, timeout=5, trust_env=False, transport=transport
-            ) as client:
-                response = await client.post("/verdict", json=request.model_dump(mode="json"))
-                response.raise_for_status()
-                card = VerdictCard.model_validate_json(response.content)
-                if (card.run_id, card.idea_id, card.version) != (request.run_id, request.idea_id, request.version):
-                    raise ValueError("Verdict response does not match the current run")
+            with telemetry.step(run.run_id, "validate", "verdict"):
+                card = await request_verdict(request)
         except (httpx.HTTPError, ValueError) as exc:
             logger.warning("Verdict evaluation failed for run %s (%s)", run.run_id, type(exc).__name__)
             return FailedRun(
@@ -214,10 +346,12 @@ def create_app(
             request = example.model_copy(update={"profile": run.profile, "run_id": str(run.run_id)})
         else:
             try:
-                evidence = await search_evidence(version)
+                with telemetry.step(run.run_id, "validate", "evidence"):
+                    evidence = await search_evidence(version)
                 request = original_idea_request(run, version, evidence)
                 if scorer_url is not None:
-                    request = await assist_scores(request, version, evidence, judge)
+                    with telemetry.step(run.run_id, "validate", "hosted_scoring"):
+                        request = await assist_scores(request, version, evidence, judge)
             except (httpx.HTTPError, ValueError) as exc:
                 logger.warning("Evidence search failed for run %s (%s)", run.run_id, type(exc).__name__)
                 return FailedRun(
@@ -401,4 +535,7 @@ app = create_app(
     profile_url=os.environ.get("PROFILE_URL", "http://127.0.0.1:8003"),
     knowledge_url=os.environ.get("KNOWLEDGE_URL", "http://127.0.0.1:8004"),
     scorer_url=os.environ.get("SCORER_URL") or None,
+    niches_url=os.environ.get("NICHES_URL", "http://127.0.0.1:8006"),
+    ideation_url=os.environ.get("IDEATION_URL", "http://127.0.0.1:8007"),
+    critic_url=os.environ.get("CRITIC_URL", "http://127.0.0.1:8008"),
 )

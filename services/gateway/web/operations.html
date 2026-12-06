@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Operations · Idea Validator</title>
+  <link rel="stylesheet" href="/assets/styles.css">
+  <script type="module" src="/assets/operations.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="shell header-actions">
+      <a href="/">Idea Validator</a>
+    </div>
+  </header>
+  <main class="shell workspace">
+    <div class="intro">
+      <h1>Workflow operations</h1>
+      <p>Step counts and average latency for the running orchestrator.</p>
+    </div>
+    <section class="surface">
+      <p id="metrics-status" role="status">Loading workflow measurements…</p>
+      <table id="metrics-table" class="comparison-table" hidden>
+        <caption>Discover and Validate steps</caption>
+        <thead><tr><th scope="col">Workflow</th><th scope="col">Step</th><th scope="col">Outcome</th><th scope="col">Calls</th><th scope="col">Mean (ms)</th></tr></thead>
+        <tbody id="metrics-body"></tbody>
+      </table>
+    </section>
+  </main>
+</body>
+</html>

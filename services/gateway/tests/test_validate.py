@@ -50,8 +50,9 @@ def test_same_example_returns_different_verdicts_for_different_profiles() -> Non
         async with httpx.AsyncClient(base_url="http://gateway", transport=transport) as client:
             page = await client.get("/")
             assert page.status_code == 200
-            assert "Validate an idea" in page.text
+            assert "Discover and validate ideas" in page.text
             assert (await client.get("/assets/validate.js")).status_code == 200
+            assert (await client.get("/assets/discover.js")).status_code == 200
             assert (await client.get("/ready")).status_code == 200
             example = (await client.get("/example")).json()
             assert example["estimated_hours"] == 90

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Validate an idea · Idea Validator</title>
+  <title>Discover and validate ideas · Idea Validator</title>
   <link rel="stylesheet" href="/assets/styles.css">
   <script type="module" src="/assets/validate.js"></script>
 </head>
@@ -15,6 +15,7 @@
         Idea Validator
       </div>
       <div class="account-menu">
+        <a href="/operations">Operations</a>
         <span id="account-email" class="account-email" hidden></span>
         <button class="secondary" id="sign-in-button" type="button">Sign in</button>
         <button class="secondary" id="sign-out-button" type="button" hidden>Sign out</button>
@@ -24,8 +25,8 @@
   </header>
   <main class="shell workspace">
     <div class="intro">
-      <h1>Validate an idea</h1>
-      <p>Try the sample or save an idea of your own.</p>
+      <h1>Discover and validate ideas</h1>
+      <p>Find a project that fits your time or test an idea of your own.</p>
     </div>
 
     <div class="layout">
@@ -79,6 +80,21 @@
               <button id="validate-button" type="submit">Run validation <span aria-hidden="true">→</span></button>
               <button class="secondary" id="save-profile-button" type="submit">Save profile</button>
             </div>
+            <div class="discover-controls">
+              <label for="discover-niche">Niche to explore</label>
+              <div class="discover-search">
+                <select id="discover-niche" name="niche">
+                  <option value="">Any niche</option>
+                  <option value="2d-game-tools">2D game tools</option>
+                  <option value="accessibility">Accessibility</option>
+                  <option value="note-taking">Note-taking</option>
+                  <option value="project-management">Project management</option>
+                  <option value="study-planning">Study planning</option>
+                  <option value="tabletop">Tabletop game tools</option>
+                </select>
+                <button id="discover-button" class="secondary" type="submit">Find ideas</button>
+              </div>
+            </div>
           </fieldset>
           <p id="profile-status" class="profile-status" role="status" hidden></p>
           <p id="form-error" class="form-error" role="alert" tabindex="-1" hidden></p>
@@ -92,7 +108,7 @@
         </section>
       </div>
 
-      <section class="surface result" aria-labelledby="verdict-title">
+      <section class="surface result" id="validation-results" aria-labelledby="verdict-title">
         <header class="result-header">
           <h2 id="verdict-title" tabindex="-1">Verdict</h2>
           <span class="pill" id="verdict-badge" hidden></span>
@@ -150,6 +166,25 @@
           </div>
         </div>
       </section>
+      <section class="surface result" id="discover-results" aria-labelledby="discover-title" hidden>
+        <header class="result-header discover-heading">
+          <h2 id="discover-title" tabindex="-1">Discover ideas</h2>
+          <button class="secondary" id="back-to-validation" type="button">Back to Validate</button>
+        </header>
+        <p id="discover-profile" class="hint run-profile"></p>
+        <p id="discover-status" class="status-message" role="status"></p>
+        <p id="discover-error" class="form-error" role="alert"></p>
+        <details id="discover-progress" class="detail" hidden>
+          <summary>Run progress</summary>
+          <ol id="discover-steps" class="discover-steps"></ol>
+        </details>
+        <p id="discover-sign-in" class="hint" hidden>Sign in to open and save a draft.</p>
+        <ol id="discover-candidates" class="discover-list" hidden></ol>
+        <details id="discover-exclusions" class="detail" hidden>
+          <summary id="discover-exclusion-count">Excluded ideas</summary>
+          <ul id="discover-rejected" class="discover-rejected"></ul>
+        </details>
+      </section>
     </div>
   </main>
   <dialog class="auth-dialog idea-dialog" id="idea-dialog" aria-labelledby="idea-dialog-title">
@@ -159,6 +194,7 @@
     </div>
     <form id="idea-form">
       <p class="hint" id="whatif-brief" hidden></p>
+      <p class="hint" id="discovery-brief" hidden></p>
       <fieldset id="idea-draft-fields">
         <label for="draft-title">Title</label>
         <input id="draft-title" name="title" maxlength="120" required autofocus>

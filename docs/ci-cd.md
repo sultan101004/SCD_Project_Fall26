@@ -1,11 +1,36 @@
-# GitHub Actions
+# Delivery and test cluster
 
-[CI/CD](../.github/workflows/ci-cd.yml) runs against pull requests targeting `main` and each push to `main`.
+[GitHub Actions](../.github/workflows/ci-cd.yml) runs on pull requests and pushes to `main`. Its required jobs are **Code checks** and **Docker Compose smoke test**. The latter builds all app images, validates the Kubernetes manifests, checks the worked example, loads the snapshot for the retrieval gate, exercises Discover in Chromium, and scans images for fixable critical vulnerabilities. Passing pushes publish app images tagged with the full Git SHA.
 
-- **Code checks** run Ruff, strict mypy, JavaScript syntax checks, and the Python test suite.
-- **Docker Compose smoke test** builds the service images, starts the app with fresh PostgreSQL databases, and checks that the worked example returns GO at 120 hours and NO-GO at 60 hours.
-- **Publish images to GHCR** runs after both checks pass on a push to `main`. Each app service is published as `ghcr.io/sultan101004/scd_project_fall26-<service>:<full-commit-sha>`. For example, use `verdict` as the service name to pull the Verdict Engine image.
+## Minikube test deployment
 
-Open a pull request's **Checks** tab to see results and logs. If it has merge conflicts, resolve them and push the updated branch so GitHub can test the merged code.
+Choose a cluster with a NetworkPolicy-capable CNI. The verified local cluster used Kubernetes 1.32 with Calico.
 
-The smoke test deploys a temporary stack on the GitHub runner. GHCR holds the release images for a host or cluster to pull. The existing Kubernetes manifests cover only the Verdict Engine and target local Minikube.
+```sh
+minikube start -p scd-test --driver=docker --cni=calico --memory=2200 --cpus=2
+docker compose --profile '*' build
+docker compose --profile '*' config --format json |
+  jq -r '.services | to_entries[] | select(.value.build) | .value.image' |
+  xargs -r minikube -p scd-test image load
+scripts/cluster-secrets.sh
+kubectl apply -k k8s
+kubectl -n idea-validator wait --for=condition=ready pod -l app=gateway --timeout=180s
+kubectl -n idea-validator create job snapshot --from=cronjob/scout --dry-run=client -o json |
+  jq '.spec.template.spec.containers[0].args = ["--from-snapshot","/app/data/cards-snapshot.jsonl"]' |
+  kubectl -n idea-validator create -f -
+kubectl -n idea-validator wait --for=condition=complete job/snapshot --timeout=120s
+scripts/cluster-eval.sh idea-validator-scout:dev
+kubectl -n idea-validator port-forward svc/gateway 8081:8000
+```
+
+The gateway is the HTTP entry point. Port forwarding is sufficient on a local cluster. For the Ingress resource, enable an NGINX Ingress controller in the `ingress-nginx` namespace and route `idea-validator.local` to it. Enable metrics-server to exercise the gateway HPA. The scorer is scaled to zero until a model is configured and reachable. The two PostgreSQL databases use PVCs and a generated Secret. Resource values are initial limits for the test cluster.
+
+## Jenkins
+
+Create a Pipeline from SCM pointed at `main` and the root `Jenkinsfile`. The agent needs Docker access, the Compose plugin, kubectl, Git, Bash, OpenSSL, jq, curl, and Python 3. Add a secret-file credential named `idea-validator-kubeconfig` for the test cluster and a username/password credential named `idea-validator-registry` for GHCR publishing. For private images, set up registry pull access in the cluster before deploying.
+
+Jenkins polls SCM, builds and checks the Compose release, publishes SHA-tagged images, deploys them to the test cluster, and runs the gateway smoke test. On release failure the deployment script restores the prior app images. The nightly timer runs the retrieval Job against the current cluster and fails on a baseline regression. The Jenkins controller run and its screenshots still need verification.
+
+## Inspect operations
+
+Open `/operations` for per-stage counts and mean latencies. The current orchestrator process exposes the counters at `/metrics`. Its logs include JSON records joined by run ID. For Kubernetes use `kubectl -n idea-validator logs deployment/orchestrator` after generating a Discover or Validate result.

@@ -58,6 +58,33 @@ class AnthropicCompleter:
         return "".join(block.get("text", "") for block in blocks if block.get("type") == "text")
 
 
+class LocalCompleter:
+    def __init__(self, url: str, model: str) -> None:
+        self.url = url
+        self.model = model
+
+    async def complete(self, system: str, prompt: str) -> str:
+        async with httpx.AsyncClient(base_url=self.url, timeout=8, trust_env=False) as client:
+            response = await client.post("/v1/chat/completions", json={
+                "model": self.model,
+                "max_tokens": 400,
+                "temperature": 0,
+                "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
+            })
+            response.raise_for_status()
+        try:
+            text = response.json()["choices"][0]["message"]["content"]
+        except (KeyError, IndexError, TypeError, ValueError):
+            return ""
+        return text if isinstance(text, str) else ""
+
+
+def local_from_environment() -> Completer | None:
+    url = os.environ.get("LOCAL_SCORER_URL")
+    model = os.environ.get("LOCAL_SCORER_MODEL")
+    return LocalCompleter(url, model) if url and model else None
+
+
 def completer_from_environment() -> Completer | None:
     key = os.environ.get("ANTHROPIC_API_KEY")
     if not key:

@@ -22,6 +22,7 @@ services:
     environment:
       ORCHESTRATOR_URL: http://orchestrator:8000
       PROFILE_URL: http://profiles:8000
+      NICHES_URL: http://niches:8000
       AUTH_COOKIE_SECURE: "${AUTH_COOKIE_SECURE:-0}"
     ports:
       - "127.0.0.1:${VALIDATE_PORT:-8080}:8000"
@@ -42,6 +43,9 @@ services:
       VERDICT_URL: http://verdict:8000
       PROFILE_URL: http://profiles:8000
       KNOWLEDGE_URL: http://knowledge:8000
+      NICHES_URL: http://niches:8000
+      IDEATION_URL: http://ideation:8000
+      CRITIC_URL: http://critic:8000
       # Set to http://scorer:8000 and start the assist profile to add model-assisted scoring.
       SCORER_URL: "${SCORER_URL:-}"
     networks:
@@ -67,6 +71,8 @@ services:
       # The key stays in your shell. It is never written to the repository or the image.
       ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
       SCORER_MODEL: "${SCORER_MODEL:-claude-haiku-5-5}"
+      LOCAL_SCORER_URL: "${LOCAL_SCORER_URL:-}"
+      LOCAL_SCORER_MODEL: "${LOCAL_SCORER_MODEL:-}"
     read_only: true
     healthcheck:
       test:
@@ -118,6 +124,39 @@ services:
       interval: 5s
       timeout: 3s
       retries: 8
+
+  critic:
+    image: idea-validator-critic:dev
+    build:
+      context: .
+      dockerfile: services/critic/Dockerfile
+    read_only: true
+    healthcheck: *api-healthcheck
+
+  ideation:
+    image: idea-validator-ideation:dev
+    build:
+      context: .
+      dockerfile: services/ideation/Dockerfile
+    read_only: true
+    healthcheck: *api-healthcheck
+
+  niches:
+    image: idea-validator-niches:dev
+    build:
+      context: .
+      dockerfile: services/niches/Dockerfile
+    environment:
+      KNOWLEDGE_URL: http://knowledge:8000
+      NICHES_AS_OF: "${NICHES_AS_OF:-}"
+    networks:
+      - default
+      - evidence_api
+    read_only: true
+    healthcheck: *api-healthcheck
+    depends_on:
+      knowledge:
+        condition: service_healthy
 
   knowledge:
     image: idea-validator-knowledge:dev

@@ -275,3 +275,61 @@ a { color: #215f49; text-underline-offset: 3px; }
 .comparison-table td[data-lead="true"] {
   font-weight: 700;
 }
+
+.discover-controls {
+  margin-top: 19px;
+  border-top: 1px solid var(--border);
+}
+.discover-search {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.discover-search select { flex: 1 1 9rem; width: auto; min-width: 0; }
+.discover-search button { flex: 0 1 auto; }
+.discover-heading { flex-wrap: wrap; }
+.discover-heading button { flex: 0 1 auto; }
+#discover-error:empty { display: none; }
+.discover-count { margin-top: 8px; }
+.discover-steps { margin: 8px 0 0; padding-inline-start: 1.5rem; }
+.discover-steps li > span + span { margin-inline-start: 8px; }
+.discover-steps [aria-current="step"] { font-weight: 650; }
+#discover-sign-in { margin-top: 12px; }
+.discover-list {
+  display: grid;
+  gap: 12px;
+  padding-inline-start: 1.5rem;
+  margin: 16px 0 0;
+}
+.discover-list > li::marker { color: var(--muted); font-weight: 700; }
+.discover-card, .discover-rejected > li {
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.discover-card-heading {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px 10px;
+  align-items: baseline;
+  margin-bottom: 4px;
+}
+.discover-reason, .discover-demo { margin-top: 9px; }
+.discover-demo { color: var(--muted); font-size: .9rem; }
+.discover-card button { margin-top: 12px; }
+.discover-card blockquote, .discover-rejected blockquote {
+  margin: 7px 0;
+  padding-inline-start: 10px;
+  border-inline-start: 2px solid var(--border);
+  color: var(--muted);
+  font-size: .86rem;
+}
+.discover-rejected {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+}
+.discover-rejected > li + li { margin-top: 8px; }
+#discovery-brief { margin-top: 6px; overflow-wrap: anywhere; }

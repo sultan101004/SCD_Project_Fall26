@@ -5,3 +5,6 @@ __pycache__/
 .ruff_cache/
 .coverage
 .env
+training/output/
+training/data/*-labelled.jsonl
+training/data/*-messages.jsonl

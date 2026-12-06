@@ -1,23 +1,20 @@
 import { accountReady } from "./auth.js";
+import { runDiscovery, showValidationResults } from "./discover.js";
 import { byId, element, request } from "./dom.js";
 import { initializeIdeas, selectedIdea, startWhatIf } from "./ideas.js";
+import { describeProfile, formatter, verdicts } from "./result-format.js";
 
 const form = byId("profile");
 const fields = byId("profile-fields");
 const saveButton = byId("save-profile-button");
-const formatter = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+const discoverButton = byId("discover-button");
+const nicheChoice = byId("discover-niche");
 const dateFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 const historyPanel = byId("history-panel");
 const historyMore = byId("history-more");
 const picked = new Set();
 let historyCursor = null;
 let historyRequest = 0;
-
-const goals = {
-  portfolio: "Portfolio",
-  course_project: "Course project",
-  startup: "Startup",
-};
 
 const dimensions = {
   demand_pain: "Demand and pain",
@@ -33,13 +30,6 @@ const gates = {
   feasibility: "Fits available hours",
   risk: "No legal or safety blocker",
   duplicate: "Distinct from alternatives",
-};
-
-const verdicts = {
-  GO: ["GO", "positive"],
-  PIVOT: ["PIVOT", "warning"],
-  "NO-GO": ["NO-GO", "negative"],
-  INSUFFICIENT_EVIDENCE: ["INSUFFICIENT EVIDENCE", "warning"],
 };
 
 const sourceNames = {
@@ -64,10 +54,6 @@ function showProfileStatus(message) {
   const status = byId("profile-status");
   status.textContent = message;
   status.hidden = !message;
-}
-
-function describeProfile(profile) {
-  return `${goals[profile.goal]} · ${formatter.format(profile.available_hours)} build hours available`;
 }
 
 function describeIdea(idea) {
@@ -153,6 +139,7 @@ async function compareSelected() {
   showError("");
   try {
     renderComparison(await request(`/compare?left=${first}&right=${second}`, { cache: "no-store" }));
+    showValidationResults();
     byId("verdict-card").hidden = true;
     byId("verdict-badge").hidden = true;
     byId("empty-state").hidden = true;
@@ -415,7 +402,7 @@ async function loadExample() {
         return null;
       }),
     ]);
-    initializeIdeas(example, await accountReady);
+    await initializeIdeas(example, await accountReady);
     const profile = savedProfile ?? example.default_profile;
     form.elements.goal.value = profile.goal;
     form.elements.available_hours.value = profile.available_hours;
@@ -457,9 +444,11 @@ async function awaitRun(runId) {
 }
 
 async function runValidation(profile, idea) {
+  showValidationResults();
   byId("verdict-badge").hidden = true;
   byId("verdict-card").hidden = true;
   byId("empty-state").hidden = true;
+  byId("comparison").hidden = true;
   byId("run-status").textContent = idea ? `Searching for evidence for ${describeIdea(idea)}…` : "Checking the sample idea…";
   byId("run-status").hidden = false;
   try {
@@ -482,6 +471,7 @@ async function runValidation(profile, idea) {
 async function viewSavedRun(runId) {
   if (fields.disabled) return;
   fields.disabled = true;
+  showValidationResults();
   const status = byId("run-status");
   status.textContent = "Opening saved run…";
   status.hidden = false;
@@ -521,6 +511,8 @@ form.addEventListener("submit", async (event) => {
   try {
     if (saving) {
       await saveProfile(profile);
+    } else if (event.submitter === discoverButton) {
+      await runDiscovery(profile, nicheChoice.value, nicheChoice.selectedOptions[0].textContent, Boolean(await accountReady));
     } else {
       await runValidation(profile, selectedIdea());
     }
@@ -535,6 +527,7 @@ form.addEventListener("submit", async (event) => {
 
 historyMore.addEventListener("click", () => loadHistory(true));
 document.addEventListener("whatif-applied", async ({ detail }) => {
+  showValidationResults();
   byId("verdict-badge").hidden = true;
   byId("verdict-card").hidden = true;
   byId("empty-state").hidden = true;

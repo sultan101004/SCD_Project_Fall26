@@ -97,3 +97,52 @@
 - **Request** — Grow the evidence collection: more cards, a third source, and retrieval evaluation on at least 20 hand-written queries.
 - **AI contribution** — Added Product Hunt through the tool layer, Hacker News search by theme, paginated GitHub topics, scout depth and snapshot options, and a retrieval evaluation harness with a regression gate.
 - **Student changes and rationale** — Pending student review. The retrieval queries and their relevant-card labels were drafted by the AI from the collected snapshot and must be reviewed and corrected by a team member before the numbers go in the report.
+
+## 2026-12-06 · Discover niche reports
+
+- **Tool** — Codex
+- **Request** — Start Discover by finding niches and gaps in the evidence collection.
+- **AI contribution** — Added phrase-based niche matching, monthly activity counts, cited gap signals, a gateway endpoint, and tests for duplicate evidence and unavailable evidence.
+- **Student changes and rationale** — Pending student review.
+
+## 2026-12-06 · Discover project proposals
+
+- **Tool** — Codex
+- **Request** — Continue from niche analysis and use the student's SFML tile editor exercise.
+- **AI contribution** — Connected niche evidence to a starter idea generator that returns draft plans, cites problem excerpts, ranks by goal fit, and filters by available hours.
+- **Student changes and rationale** — The student proposed the SFML editor and specified press, drag, and release as the tile placement interaction.
+
+## 2026-12-06 · Discover duplicate review
+
+- **Tool** — Codex
+- **Request** — Continue with the next Discover phase.
+- **AI contribution** — Added a comparison pass that checks the features required by a demo against one published description at a time. The review shows supporting quotes and rejects only complete matches.
+- **Student changes and rationale** — Pending student review.
+
+## 2026-12-06 · Discover verdict previews
+
+- **Tool** — Codex
+- **Request** — Continue from the Skeptic and Critic into validation and ranking.
+- **AI contribution** — Reused the Validate scoring and verdict path for transient draft previews, kept student reviews pending, and ranked the survivors by their verdict results.
+- **Student changes and rationale** — Pending student review.
+
+## 2026-12-06 · Discover browser flow
+
+- **Tool** — Codex
+- **Request** — Continue with a browser view for the ranked Discover results.
+- **AI contribution** — Added niche selection, ranked verdict previews, evidence and duplicate details, and a handoff to the existing idea editor. Verified guest access, mobile layout, and signed-in draft saving with a seeded Compose stack.
+- **Student changes and rationale** — Pending student review.
+
+## 2026-12-06 · Discover live progress
+
+- **Tool** — Codex
+- **Request** — Continue after the browser Discover workflow.
+- **AI contribution** — Added live stage updates for niche evidence, idea drafting, alternative checks, and verdict previews. The browser consumes the same run's final result on the stream.
+- **Student changes and rationale** — Pending student review.
+
+## 2026-12-06 · Full project completion pass
+
+- **Tool** — Codex
+- **Request** — Complete the semester project.
+- **AI contribution** — Added cluster manifests, delivery checks, a Jenkins pipeline, run timing and an operations page, curated evidence from a third source, and prepared reviewer and training inputs.
+- **Student changes and rationale** — Pending student review. Human labels and signatures remain the responsibility of the named reviewers.
