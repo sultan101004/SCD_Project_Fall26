@@ -83,3 +83,17 @@
 - **Request** — Continue to the first scoring dimension and explain it with a practical example.
 - **AI contribution** — Added a versioned rules-based demand scorer with source deduplication, recurrence counts, citations, and abstention. Integrated it into validation and added an end-to-end test.
 - **Student changes and rationale** — Pending student review.
+
+## 2026-12-06 · Finish Validate
+
+- **Tool** — Claude Code (Sonnet 5.5)
+- **Request** — Finish the Validate workflow: Risk and Learning scores, model-assisted scoring, the Challenge button, what-if changes that create a new version, and side-by-side comparison.
+- **AI contribution** — Added the Risk, Learning, Competition, Feasibility and Differentiation scorers (the last three were needed so a verdict can reach a combined score), the scoring-model service and blending rules, a skeptic and critic with a Challenge endpoint and button, what-if application with a migration and recorded origin, and a comparison endpoint and table. Each has tests, and the orchestrator image now ships every scorer module.
+- **Student changes and rationale** — Pending student review. Review the band tables in the scorers and the blending rule in `services/orchestrator/assist.py`, because they are untuned starting values.
+
+## 2026-12-06 · Evidence collection
+
+- **Tool** — Claude Code (Sonnet 5.5)
+- **Request** — Grow the evidence collection: more cards, a third source, and retrieval evaluation on at least 20 hand-written queries.
+- **AI contribution** — Added Product Hunt through the tool layer, Hacker News search by theme, paginated GitHub topics, scout depth and snapshot options, and a retrieval evaluation harness with a regression gate.
+- **Student changes and rationale** — Pending student review. The retrieval queries and their relevant-card labels were drafted by the AI from the collected snapshot and must be reviewed and corrected by a team member before the numbers go in the report.
