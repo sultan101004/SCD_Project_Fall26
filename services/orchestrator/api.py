@@ -12,6 +12,11 @@ from pydantic import TypeAdapter
 from services.evidence_contracts import SearchQuery
 from services.orchestrator.demand import score_demand_pain
 from services.orchestrator.learning import score_learning
+from services.orchestrator.market import (
+    distinct_differentiation,
+    score_competition,
+    score_feasibility,
+)
 from services.orchestrator.risk import score_risk
 from services.validation_contracts import (
     ActiveRun,
@@ -59,8 +64,12 @@ def original_idea_request(run: ActiveRun, idea: IdeaVersion, evidence: list[Evid
             rubric_version="alternative-comparison@v1",
             model="student-review",
         )
+    elif alternative is not None and alternative.finding == "distinct" and source is not None:
+        differentiation = distinct_differentiation(alternative.product, alternative.note, source)
     scores = {
         Dimension.DEMAND: score_demand_pain(idea.problem, evidence),
+        Dimension.COMPETITION: score_competition(idea, evidence),
+        Dimension.FEASIBILITY: score_feasibility(idea, run.profile.available_hours, evidence),
         Dimension.RISK: score_risk(idea, evidence),
         Dimension.LEARNING: score_learning(idea, run.profile.goal, evidence),
     }

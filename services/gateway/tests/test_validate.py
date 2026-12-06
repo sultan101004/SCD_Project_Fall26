@@ -212,7 +212,7 @@ def test_original_validation_still_requires_completed_checks(second_platform: bo
             assert card["gates"]["feasibility"] == "not_checked"
             if second_platform:
                 assert card["reason"] == "A build effort estimate is missing."
-            assert scored_dimensions(card) == {"learning"}
+            assert scored_dimensions(card) == {"competition", "learning"}
             assert [item["title"] for item in card["evidence"]] == [
                 f"Test lab scheduling discussion {item}" for item in range(1, 4)
             ]
@@ -389,7 +389,7 @@ def test_alternative_review_requires_retrieved_evidence_and_applies_the_duplicat
             missing = (await client.get(await run_idea(1))).json()["verdict"]
             assert missing["verdict"] == "INSUFFICIENT_EVIDENCE"
             assert missing["gates"]["duplicate"] == "not_checked"
-            assert scored_dimensions(missing) == {"risk", "learning"}
+            assert scored_dimensions(missing) == {"competition", "feasibility", "risk", "learning"}
             assert missing["independent_sources"] == 3
 
             cited = overlap | {"source_url": "https://example.com/1"}
@@ -421,7 +421,7 @@ def test_alternative_review_requires_retrieved_evidence_and_applies_the_duplicat
             })).json()["version"] == 4
             distinct_card = (await client.get(await run_idea(4))).json()["verdict"]
             assert distinct_card["gates"]["duplicate"] == "pass"
-            assert scored_dimensions(distinct_card) == {"risk", "learning"}
+            assert scored_dimensions(distinct_card) == {"competition", "differentiation", "feasibility", "risk", "learning"}
             assert (await client.get(blocked_path)).json() == blocked
 
     asyncio.run(exercise())
@@ -474,8 +474,11 @@ def test_demand_score_is_saved_with_independent_firsthand_citations() -> None:
             saved_run = await client.get(accepted.headers["Location"])
             card = saved_run.json()["verdict"]
             assert all(gate == "pass" for gate in card["gates"].values())
-            assert card["score"] is None and card["verdict"] == "INSUFFICIENT_EVIDENCE"
-            assert "demand_pain" not in card["reason"]
+            assert scored_dimensions(card) == {
+                "demand_pain", "competition", "differentiation", "feasibility", "risk", "learning",
+            }
+            assert card["score"] == 65.0 and card["verdict"] == "PIVOT"
+            assert card["weakest_dimension"] == "learning"
             demand = next(row for row in card["scores"] if row["dimension"] == "demand_pain")
             assert demand["score"] == 3 and demand["confidence"] == 0.5
             assert demand["evidence_ids"] == ["demand:0", "demand:2"]
