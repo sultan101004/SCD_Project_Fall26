@@ -156,6 +156,9 @@ services:
     build:
       context: .
       dockerfile: services/tools/Dockerfile
+    environment:
+      # Optional. Without a token the scout skips Product Hunt. Create one at producthunt.com/v2/oauth/applications.
+      PRODUCT_HUNT_TOKEN: "${PRODUCT_HUNT_TOKEN:-}"
     networks:
       - default
       - evidence_api

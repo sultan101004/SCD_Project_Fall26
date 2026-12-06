@@ -8,16 +8,20 @@ from pydantic import HttpUrl, TypeAdapter
 
 from services.evidence_contracts import (
     GITHUB_TOPICS,
+    PRODUCT_HUNT_TOPICS,
     CollectionReport,
     EvidenceCard,
     GitHubRepository,
     HackerNewsStory,
+    ProductHuntLaunch,
     StoryId,
 )
 
 FEED_SCHEMA = TypeAdapter(list[StoryId])
 STORY_SCHEMA = TypeAdapter[HackerNewsStory | None](HackerNewsStory | None)
 REPOSITORY_SCHEMA = TypeAdapter(list[GitHubRepository])
+LAUNCH_SCHEMA = TypeAdapter(list[ProductHuntLaunch])
+SOURCES = ("all", "hackernews", "github", "producthunt")
 FEEDS = ("ask", "show")
 logger = logging.getLogger(__name__)
 
@@ -84,6 +88,32 @@ def collect_github(tools: httpx.Client, collected_at: datetime) -> list[Evidence
     return list(cards.values())
 
 
+def collect_product_hunt(tools: httpx.Client, collected_at: datetime) -> list[EvidenceCard]:
+    cards: dict[int, EvidenceCard] = {}
+    for topic in PRODUCT_HUNT_TOPICS:
+        try:
+            result = tools.get(f"/producthunt/posts/{topic}").raise_for_status()
+            launches = LAUNCH_SCHEMA.validate_json(result.content)
+        except (httpx.HTTPError, ValueError) as exc:
+            logger.warning("Could not collect the Product Hunt %s topic (%s).", topic, type(exc).__name__)
+            continue
+        for launch in launches:
+            card_id = f"ph:{launch.id}"
+            cards[launch.id] = EvidenceCard(
+                card_id=card_id,
+                evidence_id=f"{card_id}#c0",
+                title=launch.title,
+                quote=launch.description or None,
+                source="producthunt",
+                independence_key=launch.independence_key,
+                project_key=launch.project_key,
+                url=launch.url,
+                published_at=launch.published_at,
+                collected_at=collected_at,
+            )
+    return list(cards.values())
+
+
 def ingest(tool_url: str, knowledge_url: str, per_feed: int, source: str = "all") -> CollectionReport:
     collected_at = datetime.now(UTC)
     batches = []
@@ -92,6 +122,8 @@ def ingest(tool_url: str, knowledge_url: str, per_feed: int, source: str = "all"
             batches.append(collect_hacker_news(tools, per_feed, collected_at))
         if source in ("all", "github"):
             batches.append(collect_github(tools, collected_at))
+        if source in ("all", "producthunt"):
+            batches.append(collect_product_hunt(tools, collected_at))
     if not any(batches):
         raise ValueError("No usable evidence was returned.")
     saved = total = 0
@@ -105,9 +137,9 @@ def ingest(tool_url: str, knowledge_url: str, per_feed: int, source: str = "all"
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Collect public Hacker News stories and GitHub repositories.")
+    parser = argparse.ArgumentParser(description="Collect public Hacker News stories, GitHub repositories and Product Hunt launches.")
     parser.add_argument("--per-feed", type=int, choices=range(1, 41), metavar="1-40", default=24)
-    parser.add_argument("--source", choices=("all", "hackernews", "github"), default="all")
+    parser.add_argument("--source", choices=SOURCES, default="all")
     options = parser.parse_args()
     try:
         report = ingest(

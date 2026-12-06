@@ -28,7 +28,7 @@
 !services/scorer/
 !services/scorer/*.py
 !services/scout/
-!services/scout/main.py
+!services/scout/*.py
 !services/tools/
 !services/tools/*.py
 !services/verdict/

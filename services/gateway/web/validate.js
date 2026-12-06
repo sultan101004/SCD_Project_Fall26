@@ -45,6 +45,7 @@ const verdicts = {
 const sourceNames = {
   hackernews: "Hacker News",
   github: "GitHub",
+  producthunt: "Product Hunt",
 };
 
 const checks = {
