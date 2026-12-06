@@ -8,3 +8,4 @@ __pycache__/
 training/output/
 training/data/*-labelled.jsonl
 training/data/*-messages.jsonl
+training/data/*.lock

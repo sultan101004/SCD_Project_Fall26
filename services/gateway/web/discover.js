@@ -34,6 +34,12 @@ const featureLabels = {
   drag_to_place: "Drag-to-place tiles",
   live_tile_reload: "Live tile reload",
   solid_tiles: "Solid tiles",
+  timetable_import: "Timetable import",
+  schedule_conflicts: "Schedule conflict detection",
+  task_dependencies: "Task dependencies",
+  handoff_checklist: "Handoff checklist",
+  keyboard_audit: "Keyboard accessibility audit",
+  focus_order_report: "Focus order report",
 };
 
 export function showValidationResults() {

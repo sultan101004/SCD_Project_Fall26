@@ -3,15 +3,16 @@ from typing import Annotated
 from pydantic import Field
 
 from services.verdict.contracts import (
-    Confidence,
     Contract,
     Dimension,
     DimensionScore,
     Evidence,
     Hours,
     Label,
-    ScoreValue,
+    ModelJudgment,
 )
+
+__all__ = ["ModelJudgment", "ScoreRequest", "ScoredIdea"]
 
 
 class ScoredIdea(Contract):
@@ -27,11 +28,3 @@ class ScoreRequest(Contract):
     idea: ScoredIdea
     evidence: Annotated[list[Evidence], Field(min_length=1, max_length=12)]
     baseline: DimensionScore
-
-
-class ModelJudgment(Contract):
-    score: ScoreValue
-    confidence: Confidence
-    evidence_ids: Annotated[list[Label], Field(min_length=1, max_length=12)]
-    reason: Annotated[str, Field(min_length=1, max_length=500)]
-    model: Label

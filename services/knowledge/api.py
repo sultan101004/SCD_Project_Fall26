@@ -16,6 +16,7 @@ from services.niche_contracts import TopicMatches, TopicMatchesQuery
 from services.validation_contracts import Readiness
 from services.verdict.contracts import Evidence
 
+from .embeddings import embeddings_from_environment
 from .repository import EvidenceRepository
 
 logger = logging.getLogger(__name__)
@@ -52,8 +53,9 @@ def create_app(repository: EvidenceRepository) -> FastAPI:
 
     @api.post("/search")
     def search(query: SearchQuery, response: Response) -> list[Evidence]:
-        cards, cache_status = repository.search(query)
+        cards, cache_status, strategy = repository.search(query)
         response.headers["X-Cache"] = cache_status
+        response.headers["X-Retrieval-Strategy"] = strategy
         return list(cards)
 
     @api.post("/topic-matches")
@@ -66,4 +68,5 @@ def create_app(repository: EvidenceRepository) -> FastAPI:
 app = create_app(EvidenceRepository(
     os.environ.get("EVIDENCE_DATABASE_URL", "postgresql://idea_evidence@127.0.0.1:5432/idea_evidence"),
     cache_from_environment(),
+    embeddings_from_environment(),
 ))

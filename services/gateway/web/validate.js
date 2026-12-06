@@ -395,17 +395,27 @@ function renderCard({ run_id: runId, verdict: card, profile, idea, challenged_ru
 
 async function loadExample() {
   try {
-    const [example, savedProfile] = await Promise.all([
+    const [example, savedProfile, budget] = await Promise.all([
       request("/example"),
       accountReady.then(() => request("/profile", { cache: "no-store" })).catch(() => {
         showProfileStatus("Saved profile unavailable. Using the sample defaults.");
         return null;
       }),
+      request("/scoring-budget").catch(() => null),
     ]);
     await initializeIdeas(example, await accountReady);
     const profile = savedProfile ?? example.default_profile;
     form.elements.goal.value = profile.goal;
     form.elements.available_hours.value = profile.available_hours;
+    if (budget?.max_calls > 0) {
+      byId("scoring-approval").hidden = false;
+      const estimate = budget.estimated_usd === null
+        ? "No dollar estimate is configured."
+        : `Estimated cost US${new Intl.NumberFormat("en-US", {
+          style: "currency", currency: "USD", maximumFractionDigits: 6,
+        }).format(budget.estimated_usd)}.`;
+      byId("scoring-budget-hint").textContent = `Up to ${budget.max_calls} scorer calls for your own idea. ${estimate}`;
+    }
     if (savedProfile) showProfileStatus("Saved profile loaded.");
     fields.disabled = false;
   } catch {
@@ -444,6 +454,9 @@ async function awaitRun(runId) {
 }
 
 async function runValidation(profile, idea) {
+  const approval = byId("approve-hosted-scoring");
+  const approveHosted = approval.checked;
+  approval.checked = false;
   showValidationResults();
   byId("verdict-badge").hidden = true;
   byId("verdict-card").hidden = true;
@@ -455,7 +468,11 @@ async function runValidation(profile, idea) {
     const { run_id: runId } = await request("/validate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(idea ? { ...profile, idea: { idea_id: idea.idea_id, version: idea.version } } : profile),
+      body: JSON.stringify(idea ? {
+        ...profile,
+        idea: { idea_id: idea.idea_id, version: idea.version },
+        approve_hosted_scoring: approveHosted,
+      } : profile),
     });
     await awaitRun(runId);
   } catch (error) {

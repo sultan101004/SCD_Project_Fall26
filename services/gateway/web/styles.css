@@ -333,3 +333,13 @@ a { color: #215f49; text-underline-offset: 3px; }
 }
 .discover-rejected > li + li { margin-top: 8px; }
 #discovery-brief { margin-top: 6px; overflow-wrap: anywhere; }
+.scoring-consent {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.scoring-consent input {
+  width: auto;
+  margin: 0;
+}

@@ -22,6 +22,12 @@ class DiscoverFeature(StrEnum):
     DRAG_TO_PLACE = "drag_to_place"
     LIVE_TILE_RELOAD = "live_tile_reload"
     SOLID_TILES = "solid_tiles"
+    TIMETABLE_IMPORT = "timetable_import"
+    SCHEDULE_CONFLICTS = "schedule_conflicts"
+    TASK_DEPENDENCIES = "task_dependencies"
+    HANDOFF_CHECKLIST = "handoff_checklist"
+    KEYBOARD_AUDIT = "keyboard_audit"
+    FOCUS_ORDER_REPORT = "focus_order_report"
 
 
 class ConfirmedFeature(Contract):

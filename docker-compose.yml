@@ -48,6 +48,8 @@ services:
       CRITIC_URL: http://critic:8000
       # Set to http://scorer:8000 and start the assist profile to add model-assisted scoring.
       SCORER_URL: "${SCORER_URL:-}"
+      SCORER_MAX_CALLS: "${SCORER_MAX_CALLS:-6}"
+      SCORER_ESTIMATED_USD: "${SCORER_ESTIMATED_USD:-}"
     networks:
       - default
       - evidence_api
@@ -185,6 +187,8 @@ services:
     environment:
       EVIDENCE_DATABASE_URL: postgresql://idea_evidence@knowledge-db:5432/idea_evidence
       REDIS_URL: redis://redis:6379/0
+      EMBEDDING_URL: "${EMBEDDING_URL:-}"
+      EMBEDDING_MODEL: "${EMBEDDING_MODEL:-nomic-embed-text:latest}"
     networks:
       - evidence_api
       - evidence_storage

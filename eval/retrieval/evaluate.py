@@ -21,9 +21,13 @@ RESULTS = HERE.parents[1] / "eval" / "results" / "retrieval.json"
 LIMIT = 8
 
 
-def http_search(client: httpx.Client) -> Search:
+def http_search(client: httpx.Client, strategy: str | None, seen: set[str]) -> Search:
     def search(text: str) -> tuple[list[str], list[str]]:
-        response = client.post("/search", json={"query": text, "limit": LIMIT}).raise_for_status()
+        payload = {"query": text, "limit": LIMIT}
+        if strategy is not None:
+            payload["strategy"] = strategy
+        response = client.post("/search", json=payload).raise_for_status()
+        seen.add(response.headers.get("X-Retrieval-Strategy", "unspecified"))
         rows = response.json()
         return [row["card_id"] for row in rows], [row["source"] for row in rows]
 
@@ -37,17 +41,22 @@ def main() -> None:
     parser.add_argument("--baseline", type=Path, default=HERE / "baseline.json")
     parser.add_argument("--output", type=Path, default=RESULTS)
     parser.add_argument("--write-baseline", action="store_true")
+    parser.add_argument("--strategy", choices=("keyword", "hybrid"))
     options = parser.parse_args()
 
     queries: list[Query] = load_queries(options.queries)
+    seen: set[str] = set()
     with httpx.Client(base_url=options.knowledge_url, timeout=10, trust_env=False) as client:
-        report = evaluate(queries, http_search(client))
+        report = evaluate(queries, http_search(client, options.strategy, seen))
+    report["retrieval_strategies"] = sorted(seen)
     report["query_set_sha256"] = hashlib.sha256(options.queries.read_bytes()).hexdigest()
     options.output.parent.mkdir(parents=True, exist_ok=True)
     options.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     summary = {key: value for key, value in report.items() if key != "per_query"}
     print(json.dumps(summary, indent=2))
 
+    if options.strategy is not None and seen != {options.strategy}:
+        raise SystemExit(f"Expected {options.strategy} retrieval, observed {', '.join(sorted(seen))}.")
     if options.write_baseline:
         options.baseline.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
         print(f"Wrote {options.baseline}")

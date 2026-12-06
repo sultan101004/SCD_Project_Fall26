@@ -57,7 +57,9 @@ from services.validation_contracts import (
     Readiness,
     RunAccepted,
     RunIdea,
+    ScoringBudget,
     TerminalRun,
+    ValidationReplay,
     ValidationRequest,
     ValidationRun,
     WhatIfApplied,
@@ -151,6 +153,7 @@ def create_app(
     knowledge_transport: httpx.AsyncBaseTransport | None = None,
     scorer_url: str | None = None,
     scorer_transport: httpx.AsyncBaseTransport | None = None,
+    scoring_budget: ScoringBudget | None = None,
     niches_url: str = "http://127.0.0.1:8006",
     niches_transport: httpx.AsyncBaseTransport | None = None,
     ideation_url: str = "http://127.0.0.1:8007",
@@ -160,6 +163,11 @@ def create_app(
 ) -> FastAPI:
     api = FastAPI(title="Idea Orchestrator")
     telemetry = Telemetry()
+    budget = (scoring_budget or ScoringBudget(max_calls=6)) if scorer_url else ScoringBudget(max_calls=0)
+
+    @api.get("/scoring-budget")
+    async def get_scoring_budget() -> ScoringBudget:
+        return budget
 
     @api.get("/metrics", response_class=PlainTextResponse)
     async def metrics() -> str:
@@ -324,7 +332,9 @@ def create_app(
         run = ActiveRun(run_id=uuid4(), profile=profile)
         return await request_verdict(original_idea_request(run, idea, evidence, provisional_estimate=True))
 
-    async def decide(run: ActiveRun, request: VerdictRequest) -> TerminalRun:
+    async def decide(
+        run: ActiveRun, request: VerdictRequest, replay_inputs: ValidationReplay | None = None,
+    ) -> TerminalRun:
         try:
             with telemetry.step(run.run_id, "validate", "verdict"):
                 card = await request_verdict(request)
@@ -339,10 +349,11 @@ def create_app(
             )
         return CompletedRun(
             run_id=run.run_id, profile=run.profile, idea=run.idea, challenged_run=run.challenged_run,
-            verdict=card, verdict_input=request,
+            verdict=card, verdict_input=request, replay_inputs=replay_inputs,
         )
 
-    async def evaluate(run: ActiveRun, version: IdeaVersion | None) -> TerminalRun:
+    async def evaluate(run: ActiveRun, version: IdeaVersion | None, approve_hosted: bool) -> TerminalRun:
+        replay_inputs = None
         if version is None:
             request = example.model_copy(update={"profile": run.profile, "run_id": str(run.run_id)})
         else:
@@ -350,9 +361,21 @@ def create_app(
                 with telemetry.step(run.run_id, "validate", "evidence"):
                     evidence = await search_evidence(version)
                 request = original_idea_request(run, version, evidence)
-                if scorer_url is not None:
+                replay_inputs = ValidationReplay(idea=version)
+                if approve_hosted and budget.max_calls:
+                    judgments: dict[Dimension, ModelJudgment | None] = {}
+
+                    async def recorded_judge(score_request: ScoreRequest) -> ModelJudgment | None:
+                        result = None
+                        try:
+                            result = await judge(score_request)
+                            return result
+                        finally:
+                            judgments[score_request.dimension] = result
+
                     with telemetry.step(run.run_id, "validate", "hosted_scoring"):
-                        request = await assist_scores(request, version, evidence, judge)
+                        request = await assist_scores(request, version, evidence, recorded_judge, max_calls=budget.max_calls)
+                    replay_inputs.hosted_judgments = judgments
             except (httpx.HTTPError, ValueError) as exc:
                 logger.warning("Evidence search failed for run %s (%s)", run.run_id, type(exc).__name__)
                 return FailedRun(
@@ -361,10 +384,10 @@ def create_app(
                     idea=run.idea,
                     error="The evidence search service could not complete this run.",
                 )
-        return await decide(run, request)
+        return await decide(run, request, replay_inputs)
 
-    async def validate(run: ActiveRun, owner: UUID | None, version: IdeaVersion | None) -> None:
-        result = await evaluate(run, version)
+    async def validate(run: ActiveRun, owner: UUID | None, version: IdeaVersion | None, approve_hosted: bool) -> None:
+        result = await evaluate(run, version, approve_hosted)
         try:
             await store_run("PUT", f"/runs/{run.run_id}", result, owner)
         except httpx.HTTPError as exc:
@@ -414,7 +437,8 @@ def create_app(
         )
 
     async def launch(
-        profile: Profile, version: IdeaVersion | None, owner: UUID | None, background: BackgroundTasks
+        profile: Profile, version: IdeaVersion | None, owner: UUID | None, background: BackgroundTasks,
+        *, approve_hosted: bool = False,
     ) -> RunAccepted:
         run = ActiveRun(
             run_id=uuid4(), profile=profile, idea=run_idea(version) if version is not None else None
@@ -423,7 +447,7 @@ def create_app(
             await store_run("POST", "/runs", run, owner)
         except (httpx.HTTPError, ValueError) as exc:
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Could not start a validation run.") from exc
-        background.add_task(validate, run, owner, version)
+        background.add_task(validate, run, owner, version, approve_hosted)
         return RunAccepted(run_id=run.run_id)
 
     @api.post("/validate", status_code=status.HTTP_202_ACCEPTED)
@@ -432,7 +456,7 @@ def create_app(
     ) -> RunAccepted:
         version = await load_idea(submission.idea, x_run_owner) if submission.idea is not None else None
         profile = Profile(goal=submission.goal, available_hours=submission.available_hours)
-        return await launch(profile, version, x_run_owner, background)
+        return await launch(profile, version, x_run_owner, background, approve_hosted=submission.approve_hosted_scoring)
 
     async def load_run(run_id: UUID, owner: UUID) -> ValidationRun:
         try:
@@ -536,6 +560,10 @@ app = create_app(
     profile_url=os.environ.get("PROFILE_URL", "http://127.0.0.1:8003"),
     knowledge_url=os.environ.get("KNOWLEDGE_URL", "http://127.0.0.1:8004"),
     scorer_url=os.environ.get("SCORER_URL") or None,
+    scoring_budget=ScoringBudget(
+        max_calls=int(os.environ.get("SCORER_MAX_CALLS", "6")),
+        estimated_usd=float(estimate) if (estimate := os.environ.get("SCORER_ESTIMATED_USD")) else None,
+    ),
     niches_url=os.environ.get("NICHES_URL", "http://127.0.0.1:8006"),
     ideation_url=os.environ.get("IDEATION_URL", "http://127.0.0.1:8007"),
     critic_url=os.environ.get("CRITIC_URL", "http://127.0.0.1:8008"),

@@ -56,7 +56,10 @@ def test_orchestrator_uses_the_scorer_and_falls_back_when_it_fails() -> None:
         "risk_review": {"status": "no_blocker", "note": "Synthetic data."},
     }
 
-    async def run(scorer: httpx.MockTransport | None) -> dict[str, DimensionScore]:
+    async def run(
+        scorer: httpx.MockTransport | None, *, approve: bool = False, max_calls: int = 6,
+    ) -> dict[str, DimensionScore]:
+        from eval.verdict import DEFAULT_RULES, read_rules, replay
         from services.gateway.api import create_app as create_gateway
         from services.orchestrator.api import create_app as create_orchestrator
         from services.profiles.api import create_app as create_profiles
@@ -65,6 +68,7 @@ def test_orchestrator_uses_the_scorer_and_falls_back_when_it_fails() -> None:
             MemoryProfileStore,
             MemoryRunStore,
         )
+        from services.validation_contracts import CompletedRun, ScoringBudget
 
         profile_transport = httpx.ASGITransport(
             app=create_profiles(MemoryProfileStore(), MemoryRunStore(), MemoryIdeaStore())
@@ -73,6 +77,7 @@ def test_orchestrator_uses_the_scorer_and_falls_back_when_it_fails() -> None:
             "http://verdict", transport=httpx.ASGITransport(app=verdict_app), profile_transport=profile_transport,
             knowledge_transport=httpx.MockTransport(lambda _: httpx.Response(200, json=evidence)),
             scorer_url="http://scorer" if scorer else None, scorer_transport=scorer,
+            scoring_budget=ScoringBudget(max_calls=max_calls),
         )
         gateway = create_gateway(
             "http://orchestrator", transport=httpx.ASGITransport(app=orchestrator), profile_transport=profile_transport
@@ -82,9 +87,13 @@ def test_orchestrator_uses_the_scorer_and_falls_back_when_it_fails() -> None:
             idea = (await client.post("/ideas", json=draft)).json()
             accepted = await client.post("/validate", json={
                 "goal": "portfolio", "available_hours": 100, "idea": {"idea_id": idea["idea_id"], "version": 1},
+                "approve_hosted_scoring": approve,
             })
-            card = (await client.get(accepted.headers["Location"])).json()["verdict"]
-            return {row["dimension"]: DimensionScore.model_validate(row) for row in card["scores"]}
+            finished = await client.get(accepted.headers["Location"])
+            completed = CompletedRun.model_validate_json(finished.content)
+            result = await asyncio.to_thread(replay, completed, read_rules(DEFAULT_RULES))
+            assert result["exact_match"] is True and result["upstream_inputs_match"] is True
+            return {row.dimension.value: row for row in completed.verdict.scores}
 
     def model(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
@@ -95,8 +104,19 @@ def test_orchestrator_uses_the_scorer_and_falls_back_when_it_fails() -> None:
             "reason": "Clean.", "model": "test-model",
         })
 
-    assisted = asyncio.run(run(httpx.MockTransport(model)))
+    assisted = asyncio.run(run(httpx.MockTransport(model), approve=True))
     plain = asyncio.run(run(None))
     assert plain["risk"].model == "rules-based" and assisted["risk"].model == "rules-based+test-model"
     assert assisted["risk"].features["model_score"] == 5
     assert assisted["learning"] == plain["learning"]
+
+    called = []
+
+    def counted(request: httpx.Request) -> httpx.Response:
+        called.append(request)
+        return model(request)
+
+    assert asyncio.run(run(httpx.MockTransport(counted))) == plain
+    assert not called
+    asyncio.run(run(httpx.MockTransport(counted), approve=True, max_calls=1))
+    assert len(called) == 1

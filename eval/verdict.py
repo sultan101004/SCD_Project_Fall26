@@ -1,10 +1,14 @@
 """Replay a saved verdict or compare two rulesets using student-reviewed verdicts."""
 
 import argparse
+import asyncio
 import json
 from pathlib import Path
 
-from services.validation_contracts import CompletedRun
+from services.orchestrator.api import original_idea_request
+from services.orchestrator.assist import assist_scores
+from services.scoring_contracts import ModelJudgment, ScoreRequest
+from services.validation_contracts import ActiveRun, CompletedRun
 from services.verdict.contracts import Contract, Label, Rules, Verdict, VerdictRequest
 from services.verdict.engine import evaluate
 
@@ -21,10 +25,25 @@ def replay(run: CompletedRun, rules: Rules) -> dict[str, object]:
     request = run.verdict_input
     if request is None:
         raise ValueError("Run a new validation to capture its verdict input.")
-    result = evaluate(request, rules)
+    reconstructed = None
+    if run.replay_inputs is not None:
+        trace = run.replay_inputs
+        active = ActiveRun(run_id=run.run_id, profile=run.profile, idea=run.idea, challenged_run=run.challenged_run)
+        reconstructed = original_idea_request(active, trace.idea, request.evidence)
+        judgments = trace.hosted_judgments
+        if judgments is not None:
+            async def recorded_judge(score_request: ScoreRequest) -> ModelJudgment | None:
+                return judgments[score_request.dimension]
+
+            reconstructed = asyncio.run(assist_scores(
+                reconstructed, trace.idea, request.evidence, recorded_judge, max_calls=len(judgments),
+            ))
+    upstream_match = reconstructed == request if reconstructed is not None else None
+    result = evaluate(reconstructed if reconstructed is not None else request, rules)
     return {
         "run_id": str(run.run_id),
-        "exact_match": result == run.verdict,
+        "exact_match": result == run.verdict and upstream_match is not False,
+        "upstream_inputs_match": upstream_match,
         "stored": run.verdict.model_dump(mode="json"),
         "replayed": result.model_dump(mode="json"),
     }

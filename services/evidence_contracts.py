@@ -1,6 +1,6 @@
-from typing import Annotated, Literal, get_args
+from typing import Annotated, Literal, Self, get_args
 
-from pydantic import AwareDatetime, Field, HttpUrl
+from pydantic import AwareDatetime, Field, HttpUrl, model_validator
 
 from services.verdict.contracts import Contract, Evidence
 
@@ -68,6 +68,22 @@ class EvidenceCard(Evidence):
 class SearchQuery(Contract):
     query: Annotated[str, Field(min_length=1, max_length=2048)]
     limit: Annotated[int, Field(strict=True, ge=1, le=20)] = 8
+    strategy: Literal["hybrid", "keyword"] = "hybrid"
+    sources: Annotated[list[Literal["github", "hackernews", "producthunt"]], Field(max_length=3)] = Field(
+        default_factory=list,
+    )
+    published_after: AwareDatetime | None = None
+    published_before: AwareDatetime | None = None
+    niche: Annotated[str, Field(min_length=1, max_length=100)] | None = None
+
+    @model_validator(mode="after")
+    def check_date_range(self) -> Self:
+        if (
+            self.published_after is not None and self.published_before is not None
+            and self.published_after >= self.published_before
+        ):
+            raise ValueError("published_after must precede published_before")
+        return self
 
 
 class CollectionReport(Contract):

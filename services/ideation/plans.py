@@ -62,6 +62,36 @@ PLANS = (
         ),
         preferred_goal=Goal.PORTFOLIO,
     ),
+    Plan(
+        niche="study-planning",
+        signal=re.compile(r"\b(?:study (?:plans?|planning|schedule[sd]?)|timetable|overlap\w*)\b", re.IGNORECASE),
+        title="Study timetable conflict checker",
+        target_users="Students fitting study sessions around existing classes",
+        tasks=(("Import a timetable from CSV", 5), ("Flag overlapping study blocks", 8), ("Test sample weeks", 5)),
+        demo="Import a class timetable, add an overlapping study block and show the conflict and free time.",
+        required_features=(DiscoverFeature.TIMETABLE_IMPORT, DiscoverFeature.SCHEDULE_CONFLICTS),
+        preferred_goal=Goal.COURSE_PROJECT,
+    ),
+    Plan(
+        niche="project-management",
+        signal=re.compile(r"\b(?:handoffs?|dependenc\w*|blocked|task manag\w*|project manag\w*)\b", re.IGNORECASE),
+        title="Team task handoff checklist",
+        target_users="Small student teams coordinating shared project work",
+        tasks=(("Track a task owner and dependencies", 8), ("Generate a handoff checklist", 8), ("Test blocked tasks", 6)),
+        demo="Block one task on another and show who needs to act before the next student can take over.",
+        required_features=(DiscoverFeature.TASK_DEPENDENCIES, DiscoverFeature.HANDOFF_CHECKLIST),
+        preferred_goal=Goal.COURSE_PROJECT,
+    ),
+    Plan(
+        niche="accessibility",
+        signal=re.compile(r"\b(?:accessibility|keyboard|focus|screen reader)\b", re.IGNORECASE),
+        title="Keyboard focus audit worksheet",
+        target_users="Web developers reviewing keyboard access in a small site",
+        tasks=(("Record keyboard focus order", 7), ("Flag missing or skipped controls", 7), ("Export an audit worksheet", 6)),
+        demo="Tab through a small form and export a report that flags a control skipped by the keyboard.",
+        required_features=(DiscoverFeature.KEYBOARD_AUDIT, DiscoverFeature.FOCUS_ORDER_REPORT),
+        preferred_goal=Goal.PORTFOLIO,
+    ),
 )
 
 

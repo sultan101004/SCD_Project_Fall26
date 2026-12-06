@@ -2,8 +2,11 @@
 
 import argparse
 import asyncio
+import fcntl
 import json
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from getpass import getpass
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -33,6 +36,16 @@ def checkpoint(output: Path, rows: list[dict[str, Any]]) -> None:
         staged = Path(directory) / output.name
         write_rows(staged, rows)
         staged.replace(output)
+
+
+@contextmanager
+def label_file_lock(path: Path) -> Iterator[None]:
+    with path.with_suffix(".lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise SystemExit("This label file is already in use.") from None
+        yield
 
 
 def describe_api_error(error: httpx.HTTPStatusError) -> str:
@@ -178,7 +191,8 @@ def main() -> None:
         completer = GroqCompleter(key)
         asyncio.run(check_groq(completer))
     if args.command == "label":
-        asyncio.run(label(args.source, args.output, args.limit, completer=completer))
+        with label_file_lock(args.output):
+            asyncio.run(label(args.source, args.output, args.limit, completer=completer))
     else:
         export(args.source, args.output, review=args.command == "export-review")
 

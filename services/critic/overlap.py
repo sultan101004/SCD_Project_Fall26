@@ -29,6 +29,14 @@ PATTERNS = {
         r"reload(?:s)? (?:tile edits|the tile map) (?:in|while) (?:the |a )?(?:running game|game is running))\b"
     ),
     DiscoverFeature.SOLID_TILES: re.compile(r"\b(?:mark tiles as solid|solid tile flags|tile collision)\b"),
+    DiscoverFeature.TIMETABLE_IMPORT: re.compile(r"\b(?:import\w* (?:a |your )?(?:class )?timetables?|timetable import)\b"),
+    DiscoverFeature.SCHEDULE_CONFLICTS: re.compile(
+        r"\b(?:detect\w* (?:schedule conflicts|overlaps)|flag\w* overlapping (?:blocks|sessions))\b"
+    ),
+    DiscoverFeature.TASK_DEPENDENCIES: re.compile(r"\b(?:task dependencies|dependency tracking)\b"),
+    DiscoverFeature.HANDOFF_CHECKLIST: re.compile(r"\b(?:handoff checklists?|handover checklists?)\b"),
+    DiscoverFeature.KEYBOARD_AUDIT: re.compile(r"\b(?:keyboard accessibility audit|keyboard-only testing)\b"),
+    DiscoverFeature.FOCUS_ORDER_REPORT: re.compile(r"\b(?:focus order report|report\w* (?:the )?tab order)\b"),
 }
 LAUNCH = re.compile(r"\b(?:i|we) (?:built|launched|released)\b", re.IGNORECASE)
 SENTENCES = re.compile(r"(?<=[.!?])\s+|[\n\r]+")

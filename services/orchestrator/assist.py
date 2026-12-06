@@ -1,6 +1,7 @@
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
+from itertools import islice
 
 import httpx
 
@@ -41,14 +42,20 @@ def blend(baseline: DimensionScore, judgment: ModelJudgment, supplied: set[str])
     })
 
 
-async def assist_scores(request: VerdictRequest, idea: IdeaVersion, evidence: list[Evidence], judge: Judge) -> VerdictRequest:
+async def assist_scores(
+    request: VerdictRequest, idea: IdeaVersion, evidence: list[Evidence], judge: Judge, *, max_calls: int = 6,
+) -> VerdictRequest:
     scored_idea = ScoredIdea(
         title=idea.title, problem=idea.problem, target_users=idea.target_users, estimated_hours=idea.estimated_hours
     )
     supplied = {item.evidence_id for item in request.evidence}
+    eligible = (
+        score.dimension for score in request.scores if score.score is not None and score.model == "rules-based"
+    )
+    allowed = set(islice(eligible, max_calls))
 
     async def one(score: DimensionScore) -> DimensionScore:
-        if score.score is None or score.model != "rules-based":
+        if score.dimension not in allowed:
             return score
         by_id = {item.evidence_id: item for item in evidence}
         # Show the model what the rules cited first, then the rest of the retrieved results.

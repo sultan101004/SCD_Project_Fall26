@@ -29,7 +29,9 @@ The gateway is the HTTP entry point. Port forwarding is sufficient on a local cl
 
 Create a Pipeline from SCM pointed at `main` and the root `Jenkinsfile`. The agent needs Docker access, the Compose plugin, kubectl, Git, Bash, OpenSSL, jq, curl, and Python 3. Add a secret-file credential named `idea-validator-kubeconfig` for the test cluster and a username/password credential named `idea-validator-registry` for GHCR publishing. For private images, set up registry pull access in the cluster before deploying.
 
-Jenkins polls SCM, builds and checks the Compose release, publishes SHA-tagged images, deploys them to the test cluster, and runs the gateway smoke test. On release failure the deployment script restores the prior app images. The nightly timer runs the retrieval Job against the current cluster and fails on a baseline regression. The Jenkins controller run and its screenshots still need verification.
+Jenkins polls SCM, builds and checks the Compose release, publishes SHA-tagged images, deploys them to the test cluster, and runs the gateway smoke test. On release failure the deployment script restores the prior app images. The nightly timer runs the retrieval Job against the current cluster and fails on a baseline regression.
+
+To verify an existing test deployment, select **Build with Parameters** and give `VERIFY_URL` the gateway URL as seen by the Jenkins agent. This mode runs the real 120-hour GO and 60-hour NO-GO HTTP checks and skips registry publication and cluster deployment. Use an empty `VERIFY_URL` for the normal release path.
 
 ## Inspect operations
 

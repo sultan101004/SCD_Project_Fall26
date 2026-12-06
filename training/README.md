@@ -15,7 +15,7 @@ In Ubuntu Terminal, paste the copied key with **Ctrl+Shift+V** and press Enter. 
 
 Once the first score is saved, rerun the last command with `--limit 5` to try the remaining dimensions for that idea. Check the labels and their cited cards before scaling up. Each accepted judgment is saved immediately. Groq's Free plan caps requests and tokens. If you hit HTTP 429, wait for the reported reset and rerun with the same input and output. [Groq Free plan limits](https://console.groq.com/docs/rate-limits)
 
-To enable hosted scoring in the running web app, set `GROQ_API_KEY` in your shell and enable the Compose `assist` profile. If your stack uses a custom Compose project name or port, keep the same options. Run Validate and check that a score shows `rules-based+openai/gpt-oss-120b` to verify the app used the hosted result.
+To enable hosted scoring in the running web app, set `GROQ_API_KEY` in your shell and enable the Compose `assist` profile. If your stack uses a custom Compose project name or port, keep the same options. Open an idea, select **Approve hosted scoring for this run**, and run Validate. An assisted score identifies its model as `rules-based+openai/gpt-oss-120b`. Configure `SCORER_MAX_CALLS` (0–6) for the per-run cap. The optional `SCORER_ESTIMATED_USD` is a configured estimate for that capped run.
 
 ```bash
 read -rsp 'Groq API key: ' GROQ_API_KEY
@@ -36,7 +36,12 @@ After checking the pilot, set `GROQ_API_KEY` in your shell or add `--prompt-groq
 .venv/bin/python -m training.labels export-train training/data/train-labelled.jsonl training/data/train-messages.jsonl
 ```
 
-The training export requires at least 300 valid labels. For held-out evaluation, a student must check at least 60 review rows against the cited evidence, correct any judgment as needed, and fill `reviewed_by` on each checked row. Export those with `.venv/bin/python -m training.labels export-review training/data/review-labelled.jsonl training/data/review-messages.jsonl`.
+The training export requires at least 300 valid labels. For held-out evaluation, each student reviews their share of at least 60 rows. The review command shows the rubric, evidence and draft score. It saves the reviewer's name only when they accept the judgment or confirm a correction. It resumes at the next unchecked row.
+
+```bash
+.venv/bin/python -m training.review training/data/review-labelled.jsonl --reviewer "Your name" --limit 30
+.venv/bin/python -m training.labels export-review training/data/review-labelled.jsonl training/data/review-messages.jsonl
+```
 
 ## Start a CUDA runner
 

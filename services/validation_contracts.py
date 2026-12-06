@@ -10,6 +10,7 @@ from services.verdict.contracts import (
     Contract,
     Dimension,
     Hours,
+    ModelJudgment,
     Objection,
     Percent,
     Profile,
@@ -107,6 +108,12 @@ class WhatIfApplied(Contract):
 
 class ValidationRequest(Profile):
     idea: IdeaVersionRef | None = None
+    approve_hosted_scoring: bool = False
+
+
+class ScoringBudget(Contract):
+    max_calls: Annotated[int, Field(ge=0, le=6)]
+    estimated_usd: Annotated[float, Field(ge=0, allow_inf_nan=False)] | None = None
 
 
 class RunAccepted(Contract):
@@ -123,10 +130,16 @@ class ActiveRun(RunInputs):
     status: Literal["running"] = "running"
 
 
+class ValidationReplay(Contract):
+    idea: IdeaVersion
+    hosted_judgments: dict[Dimension, ModelJudgment | None] | None = None
+
+
 class CompletedRun(RunInputs):
     status: Literal["completed"] = "completed"
     verdict: VerdictCard
     verdict_input: VerdictRequest | None = None
+    replay_inputs: ValidationReplay | None = None
 
 
 class FailedRun(RunInputs):

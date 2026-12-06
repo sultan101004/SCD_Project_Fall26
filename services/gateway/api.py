@@ -48,6 +48,7 @@ from services.validation_contracts import (
     Readiness,
     RunAccepted,
     RunHistory,
+    ScoringBudget,
     ValidationRequest,
     ValidationRun,
     WhatIfApplied,
@@ -323,6 +324,10 @@ def create_app(
             body.model_dump(mode="json", exclude_unset=True),
             await idea_headers(token),
         )
+
+    @api.get("/scoring-budget")
+    async def scoring_budget() -> ScoringBudget:
+        return await forward(orchestrator, "GET", "/scoring-budget", TypeAdapter(ScoringBudget))
 
     @api.post("/validate", status_code=status.HTTP_202_ACCEPTED)
     async def validate(

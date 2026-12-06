@@ -16,3 +16,11 @@ CREATE TABLE IF NOT EXISTS evidence_search_revision (
 );
 
 INSERT INTO evidence_search_revision (singleton) VALUES (TRUE) ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS evidence_embeddings (
+    card_id text NOT NULL REFERENCES evidence_cards (card_id) ON DELETE CASCADE,
+    model text NOT NULL,
+    signature text NOT NULL,
+    vector bytea NOT NULL,
+    PRIMARY KEY (card_id, model)
+);

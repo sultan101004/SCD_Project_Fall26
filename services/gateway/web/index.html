@@ -76,6 +76,13 @@
             <input id="hours" name="available_hours" type="number" min="0" step="any" required
                    aria-describedby="hours-hint">
             <p class="hint" id="hours-hint">Your total hours across the whole project.</p>
+            <div id="scoring-approval" hidden>
+              <label class="scoring-consent">
+                <input id="approve-hosted-scoring" type="checkbox">
+                Approve hosted scoring for this run
+              </label>
+              <p class="hint" id="scoring-budget-hint"></p>
+            </div>
             <div class="profile-actions">
               <button id="validate-button" type="submit">Run validation <span aria-hidden="true">→</span></button>
               <button class="secondary" id="save-profile-button" type="submit">Save profile</button>
