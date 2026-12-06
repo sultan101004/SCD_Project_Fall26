@@ -216,6 +216,8 @@ services:
     networks:
       - evidence_api
     read_only: true
+    tmpfs:
+      - /tmp
     depends_on:
       tools:
         condition: service_healthy
