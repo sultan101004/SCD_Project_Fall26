@@ -87,6 +87,7 @@
           <h2 id="history-title">Run history</h2>
           <p class="hint history-message" id="history-status" role="status"></p>
           <ul class="history-list" id="history-list"></ul>
+          <button class="secondary" id="compare-button" type="button" disabled>Compare two selected runs</button>
           <button class="secondary history-more" id="history-more" type="button" hidden>Load older runs</button>
         </section>
       </div>
@@ -100,6 +101,15 @@
         <div class="empty" id="empty-state">
           <p>Your verdict will appear here after you run validation.</p>
           <p>The engine checks the evidence, your hours, risk, and existing alternatives before it calculates a score.</p>
+        </div>
+
+        <div id="comparison" hidden>
+          <div class="comparison-heading">
+            <h3 id="comparison-title" tabindex="-1">Side-by-side comparison</h3>
+            <button class="secondary" id="close-comparison" type="button">Close</button>
+          </div>
+          <p class="hint" id="comparison-summary"></p>
+          <table class="comparison-table" id="comparison-table"></table>
         </div>
 
         <div id="verdict-card" hidden>

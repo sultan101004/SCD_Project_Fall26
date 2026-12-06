@@ -231,3 +231,47 @@ a { color: #215f49; text-underline-offset: 3px; }
 .challenge .hint {
   margin-top: 0.5rem;
 }
+
+.history-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.history-row .history-run {
+  flex: 1;
+}
+
+.history-pick {
+  width: 1.25rem;
+  height: 1.25rem;
+  flex: none;
+}
+
+#compare-button {
+  margin-top: 0.75rem;
+}
+
+.comparison-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+}
+
+.comparison-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 0.75rem;
+}
+
+.comparison-table th,
+.comparison-table td {
+  padding: 0.5rem;
+  text-align: left;
+  border-bottom: 1px solid #d0d5dd;
+}
+
+.comparison-table td[data-lead="true"] {
+  font-weight: 700;
+}

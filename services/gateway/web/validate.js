@@ -9,6 +9,7 @@ const formatter = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 })
 const dateFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 const historyPanel = byId("history-panel");
 const historyMore = byId("history-more");
+const picked = new Set();
 let historyCursor = null;
 let historyRequest = 0;
 
@@ -89,9 +90,85 @@ function historyEntry(run) {
   badge.dataset.tone = tone;
   button.append(label, badge);
   button.addEventListener("click", () => viewSavedRun(run.run_id));
+  row.className = "history-row";
   row.append(button);
+  if (run.idea && run.verdict) {
+    const pick = element("input", undefined, "history-pick");
+    pick.type = "checkbox";
+    pick.checked = picked.has(run.run_id);
+    pick.setAttribute("aria-label", `Select ${describeIdea(run.idea)} for comparison`);
+    pick.addEventListener("change", () => {
+      if (pick.checked) picked.add(run.run_id);
+      else picked.delete(run.run_id);
+      updateCompareButton();
+    });
+    row.prepend(pick);
+  }
   return row;
 }
+
+function updateCompareButton() {
+  const button = byId("compare-button");
+  button.disabled = picked.size !== 2;
+  button.textContent = picked.size === 2 ? "Compare the 2 selected runs" : `Select 2 runs to compare (${picked.size} selected)`;
+  for (const box of document.querySelectorAll(".history-pick")) box.disabled = !box.checked && picked.size >= 2;
+}
+
+function comparisonRow(label, left, right, ahead) {
+  const row = element("tr");
+  const cells = [element("th", label), element("td", left), element("td", right)];
+  cells[0].scope = "row";
+  cells[1].dataset.lead = String(ahead === "left");
+  cells[2].dataset.lead = String(ahead === "right");
+  row.append(...cells);
+  return row;
+}
+
+function renderComparison(result) {
+  const { left, right } = result;
+  const heading = element("tr");
+  heading.append(element("th", "Dimension"), element("th", describeIdea({ title: left.title, version: left.version })),
+    element("th", describeIdea({ title: right.title, version: right.version })));
+  const measure = (value) => (value === null ? "No score" : `${formatter.format(value)} / 5`);
+  const rows = result.dimensions.map((item) => comparisonRow(dimensions[item.dimension], measure(item.left), measure(item.right), item.ahead));
+  const total = (run) => (run.score === null ? "—" : `${formatter.format(run.score)} / 100`);
+  const lead = left.score !== null && right.score !== null && left.score !== right.score
+    ? (left.score > right.score ? "left" : "right") : null;
+  rows.push(
+    comparisonRow("Combined score", total(left), total(right), lead),
+    comparisonRow("Verdict", verdicts[left.verdict][0], verdicts[right.verdict][0], null),
+    comparisonRow("Profile", describeProfile(left.profile), describeProfile(right.profile), null),
+  );
+  byId("comparison-summary").textContent = result.summary;
+  byId("comparison-table").replaceChildren(element("thead"), element("tbody"));
+  byId("comparison-table").tHead.append(heading);
+  byId("comparison-table").tBodies[0].append(...rows);
+}
+
+async function compareSelected() {
+  const [first, second] = [...picked];
+  const button = byId("compare-button");
+  button.disabled = true;
+  showError("");
+  try {
+    renderComparison(await request(`/compare?left=${first}&right=${second}`, { cache: "no-store" }));
+    byId("verdict-card").hidden = true;
+    byId("verdict-badge").hidden = true;
+    byId("empty-state").hidden = true;
+    byId("comparison").hidden = false;
+    byId("comparison-title").focus();
+  } catch (error) {
+    showError(error.message);
+  } finally {
+    updateCompareButton();
+  }
+}
+
+byId("compare-button").addEventListener("click", compareSelected);
+byId("close-comparison").addEventListener("click", () => {
+  byId("comparison").hidden = true;
+  byId("empty-state").hidden = false;
+});
 
 async function loadHistory(older = false) {
   if (historyPanel.hidden || (older && !historyCursor)) return;
@@ -110,6 +187,7 @@ async function loadHistory(older = false) {
     historyCursor = page.next_before;
     historyMore.hidden = !historyCursor;
     message.textContent = list.children.length ? "" : "Your validation runs will appear here.";
+    updateCompareButton();
   } catch {
     if (requestNumber === historyRequest) message.textContent = "Could not load run history. Refresh to try again.";
   } finally {
@@ -322,6 +400,7 @@ function renderCard({ run_id: runId, verdict: card, profile, idea, challenged_ru
   apply.onclick = () => startWhatIf({
     ideaId: idea.idea_id, version: idea.version, runId, changeIndex: 0, change: preview.change,
   });
+  byId("comparison").hidden = true;
   byId("verdict-card").hidden = false;
   byId("verdict-title").focus();
 }

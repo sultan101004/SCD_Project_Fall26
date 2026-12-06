@@ -6,12 +6,14 @@ from uuid import UUID
 from pydantic import Field, HttpUrl
 
 from services.verdict.contracts import (
+    Confidence,
     Contract,
     Dimension,
     Hours,
     Objection,
     Percent,
     Profile,
+    Stability,
     Verdict,
     VerdictCard,
 )
@@ -154,6 +156,32 @@ class ChallengeOutcome(Contract):
     objection: Objection | None = None
     run_id: UUID | None = None
     message: str
+
+
+class ComparedRun(Contract):
+    run_id: UUID
+    title: str
+    version: VersionNumber
+    profile: Profile
+    verdict: Verdict
+    score: Percent | None
+    confidence: Confidence | None
+    stability: Stability | None
+
+
+class DimensionComparison(Contract):
+    dimension: Dimension
+    left: float | None
+    right: float | None
+    ahead: Literal["left", "right", "tie"] | None
+
+
+class Comparison(Contract):
+    left: ComparedRun
+    right: ComparedRun
+    dimensions: list[DimensionComparison]
+    same_profile: bool
+    summary: str
 
 
 class Readiness(Contract):

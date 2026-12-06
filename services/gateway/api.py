@@ -21,9 +21,12 @@ from services.auth_contracts import (
     Credentials,
     Registration,
 )
+from services.gateway.compare import compare_runs
 from services.validation_contracts import (
     ChallengeOutcome,
     ChallengeRequest,
+    Comparison,
+    CompletedRun,
     ExampleIdea,
     IdeaDraft,
     IdeaEdit,
@@ -317,6 +320,23 @@ def create_app(
         )
         response.headers["Location"] = f"/runs/{run.run_id}"
         return run
+
+    @api.get("/compare")
+    async def compare(left: UUID, right: UUID, response: Response, token: SessionCookie = None) -> Comparison:
+        headers = await idea_headers(token)
+        response.headers["Cache-Control"] = "no-store"
+        first, second = [
+            await forward(
+                profiles, "GET", f"/runs/{run_id}", TypeAdapter[ValidationRun](ValidationRun), headers=headers
+            )
+            for run_id in (left, right)
+        ]
+        if not (
+            isinstance(first, CompletedRun) and isinstance(second, CompletedRun)
+            and first.idea is not None and second.idea is not None
+        ):
+            raise HTTPException(status.HTTP_409_CONFLICT, "Compare two completed runs of your own ideas.")
+        return compare_runs(first, second)
 
     @api.get("/runs/{run_id}")
     async def get_run(run_id: UUID, response: Response, token: SessionCookie = None) -> ValidationRun:
