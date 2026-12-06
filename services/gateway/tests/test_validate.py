@@ -1,5 +1,6 @@
 import asyncio
 import json
+from typing import Any
 from uuid import uuid4
 
 import httpx
@@ -37,6 +38,10 @@ def validate_gateway(
         profile_transport=profile_transport,
     )
     return httpx.ASGITransport(app=gateway)
+
+
+def scored_dimensions(card: dict[str, Any]) -> set[str]:
+    return {row["dimension"] for row in card["scores"] if row["score"] is not None}
 
 
 def test_same_example_returns_different_verdicts_for_different_profiles() -> None:
@@ -144,7 +149,7 @@ def test_idea_versions_are_private_and_original_runs_abstain() -> None:
             first_run = (await author.get(first_url)).json()
             assert first_run["idea"] == {
                 "idea_id": idea_id, "version": 1, "title": draft["title"],
-                "estimated_hours": None, "risk_review": None, "alternative_review": None, "feasibility_review": None,
+                "estimated_hours": None, "risk_review": None, "alternative_review": None, "whatif": None,
             }
             card = first_run["verdict"]
             assert (card["verdict"], card["score"], card["independent_sources"]) == ("INSUFFICIENT_EVIDENCE", None, 0)
@@ -207,7 +212,7 @@ def test_original_validation_still_requires_completed_checks(second_platform: bo
             assert card["gates"]["feasibility"] == "not_checked"
             if second_platform:
                 assert card["reason"] == "A build effort estimate is missing."
-            assert all(score["score"] is None for score in card["scores"])
+            assert scored_dimensions(card) == {"competition", "learning"}
             assert [item["title"] for item in card["evidence"]] == [
                 f"Test lab scheduling discussion {item}" for item in range(1, 4)
             ]
@@ -384,9 +389,7 @@ def test_alternative_review_requires_retrieved_evidence_and_applies_the_duplicat
             missing = (await client.get(await run_idea(1))).json()["verdict"]
             assert missing["verdict"] == "INSUFFICIENT_EVIDENCE"
             assert missing["gates"]["duplicate"] == "not_checked"
-            assert all(item["score"] is None for item in missing["scores"])
-            competition = next(row for row in missing["scores"] if row["dimension"] == "competition")
-            assert "source from this run" in competition["reason"]
+            assert scored_dimensions(missing) == {"competition", "feasibility", "risk", "learning"}
             assert missing["independent_sources"] == 3
 
             cited = overlap | {"source_url": "https://example.com/1"}
@@ -401,9 +404,6 @@ def test_alternative_review_requires_retrieved_evidence_and_applies_the_duplicat
             assert blocked["idea"]["alternative_review"] == cited
             score = next(row for row in card["scores"] if row["dimension"] == "differentiation")
             assert score["score"] == 2 and score["evidence_ids"] == ["1"]
-            competition = next(row for row in card["scores"] if row["dimension"] == "competition")
-            assert competition["score"] == 3 and competition["evidence_ids"] == ["1"]
-            assert competition["confidence"] == 0 and cited["product"] in competition["reason"]
 
             gap = cited | {"finding": "overlap_with_gap", "note": "Our scoring flags inconsistent world state."}
             edit = draft | {"expected_version": 2, "alternative_review": gap}
@@ -414,7 +414,6 @@ def test_alternative_review_requires_retrieved_evidence_and_applies_the_duplicat
             assert passed["score"] is None
             score = next(row for row in passed["scores"] if row["dimension"] == "differentiation")
             assert score["score"] == 3 and score["evidence_ids"] == ["1"] and gap["note"] in score["reason"]
-            assert next(row for row in passed["scores"] if row["dimension"] == "competition") == competition
 
             distinct = cited | {"finding": "distinct", "note": "The product serves tabletop players."}
             assert (await client.post(versions_path, json=draft | {
@@ -422,9 +421,7 @@ def test_alternative_review_requires_retrieved_evidence_and_applies_the_duplicat
             })).json()["version"] == 4
             distinct_card = (await client.get(await run_idea(4))).json()["verdict"]
             assert distinct_card["gates"]["duplicate"] == "pass"
-            assert all(item["score"] is None for item in distinct_card["scores"])
-            distinct_competition = next(row for row in distinct_card["scores"] if row["dimension"] == "competition")
-            assert "Look for a direct competitor" in distinct_competition["reason"]
+            assert scored_dimensions(distinct_card) == {"competition", "differentiation", "feasibility", "risk", "learning"}
             assert (await client.get(blocked_path)).json() == blocked
 
     asyncio.run(exercise())
@@ -477,67 +474,15 @@ def test_demand_score_is_saved_with_independent_firsthand_citations() -> None:
             saved_run = await client.get(accepted.headers["Location"])
             card = saved_run.json()["verdict"]
             assert all(gate == "pass" for gate in card["gates"].values())
-            assert card["score"] is None and card["verdict"] == "INSUFFICIENT_EVIDENCE"
-            assert "demand_pain" not in card["reason"]
+            assert scored_dimensions(card) == {
+                "demand_pain", "competition", "differentiation", "feasibility", "risk", "learning",
+            }
+            assert card["score"] == 65.0 and card["verdict"] == "PIVOT"
+            assert card["weakest_dimension"] == "learning"
             demand = next(row for row in card["scores"] if row["dimension"] == "demand_pain")
             assert demand["score"] == 3 and demand["confidence"] == 0.5
             assert demand["evidence_ids"] == ["demand:0", "demand:2"]
             assert demand["features"] == {"independent_reports": 2, "recurring_reports": 1}
             assert demand["rubric_version"] == "demand-pain@v1"
-
-    asyncio.run(exercise())
-
-
-def test_feasibility_scores_time_margin_and_saved_readiness() -> None:
-    async def exercise() -> None:
-        transport = validate_gateway(
-            httpx.ASGITransport(app=verdict_app), httpx.MockTransport(evidence_across_two_platforms)
-        )
-        async with httpx.AsyncClient(base_url="http://gateway", transport=transport) as client:
-            assert (await client.post("/auth/register", json={
-                "email": "feasibility@example.com", "password": "local test passphrase for feasibility",
-            })).status_code == 201
-            draft = {
-                "title": "Benchmark", "problem": "Evaluate game-master responses", "target_users": "Developers",
-                "build_tasks": [{"name": "Write and score scenarios", "hours": 80}],
-                "feasibility_review": {
-                    "skills": "ready", "resources": "ready", "note": "I can run Python and pytest on my laptop.",
-                },
-            }
-            created = await client.post("/ideas", json=draft)
-            assert created.status_code == 201
-            idea_id = created.json()["idea_id"]
-
-            async def run_idea(version: int, hours: int) -> str:
-                result = await client.post("/validate", json={
-                    "goal": "portfolio", "available_hours": hours, "idea": {"idea_id": idea_id, "version": version},
-                })
-                assert result.status_code == 202
-                return result.headers["Location"]
-
-            first_path = await run_idea(1, 110)
-            roomy = (await client.get(first_path)).json()
-            card = roomy["verdict"]
-            assert roomy["idea"]["feasibility_review"] == draft["feasibility_review"]
-            assert (card["independent_sources"], card["platforms"]) == (3, 2)
-            feasibility = next(row for row in card["scores"] if row["dimension"] == "feasibility")
-            assert feasibility["score"] == 5 and feasibility["features"]["reserve_hours"] == 30
-            assert feasibility["evidence_ids"] == [card["input_evidence"][0]["evidence_id"]]
-            assert "pytest on my laptop" in card["input_evidence"][0]["quote"]
-
-            for hours, expected in [(80, 2), (81, 3), (90, 4), (100, 5), (79, 0)]:
-                result = (await client.get(await run_idea(1, hours))).json()["verdict"]
-                score = next(row["score"] for row in result["scores"] if row["dimension"] == "feasibility")
-                assert score == expected
-                assert result["gates"]["feasibility"] == ("pass" if hours >= 80 else "fail")
-
-            path = f"/ideas/{idea_id}/versions"
-            no_compute = {"skills": "ready", "resources": "missing", "note": "The test device is unavailable."}
-            changed = await client.post(path, json=draft | {"expected_version": 1, "feasibility_review": no_compute})
-            assert changed.status_code == 201 and changed.json()["version"] == 2
-            result = (await client.get(await run_idea(2, 110))).json()["verdict"]
-            assert result["gates"]["feasibility"] == "pass"
-            assert next(row["score"] for row in result["scores"] if row["dimension"] == "feasibility") == 1
-            assert (await client.get(first_path)).json() == roomy
 
     asyncio.run(exercise())

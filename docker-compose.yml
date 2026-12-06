@@ -42,6 +42,8 @@ services:
       VERDICT_URL: http://verdict:8000
       PROFILE_URL: http://profiles:8000
       KNOWLEDGE_URL: http://knowledge:8000
+      # Set to http://scorer:8000 and start the assist profile to add model-assisted scoring.
+      SCORER_URL: "${SCORER_URL:-}"
     networks:
       - default
       - evidence_api
@@ -54,6 +56,27 @@ services:
         condition: service_healthy
       knowledge:
         condition: service_healthy
+
+  scorer:
+    image: idea-validator-scorer:dev
+    profiles: ["assist"]
+    build:
+      context: .
+      dockerfile: services/scorer/Dockerfile
+    environment:
+      # The key stays in your shell. It is never written to the repository or the image.
+      ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
+      SCORER_MODEL: "${SCORER_MODEL:-claude-haiku-5-5}"
+    read_only: true
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=5).close()
+      interval: 10s
+      timeout: 6s
+      retries: 5
 
   verdict:
     image: idea-validator-verdict:dev
@@ -133,6 +156,9 @@ services:
     build:
       context: .
       dockerfile: services/tools/Dockerfile
+    environment:
+      # Optional. Without a token the scout skips Product Hunt. Create one at producthunt.com/v2/oauth/applications.
+      PRODUCT_HUNT_TOKEN: "${PRODUCT_HUNT_TOKEN:-}"
     networks:
       - default
       - evidence_api

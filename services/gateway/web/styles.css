@@ -123,7 +123,6 @@ button:disabled { background: #63796f; cursor: wait; }
 .build-task-hours { flex: 0 1 88px; }
 .build-task button { flex: 0 0 auto; }
 #add-build-task { margin-top: 12px; }
-.build-readiness-title { margin-top: 19px; }
 #password-hint { margin-top: 6px; }
 .mode-toggle { margin-top: 8px; }
 .profile-status { margin-top: 12px; color: var(--muted); font-size: .9rem; }
@@ -223,4 +222,56 @@ a { color: #215f49; text-underline-offset: 3px; }
   .account-email { width: 100%; text-align: right; }
   .account-menu { gap: 4px; padding-block: 6px; }
   .brand { flex: 0 0 auto; }
+}
+
+.challenge {
+  margin-top: 0.5rem;
+}
+
+.challenge .hint {
+  margin-top: 0.5rem;
+}
+
+.history-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.history-row .history-run {
+  flex: 1;
+}
+
+.history-pick {
+  width: 1.25rem;
+  height: 1.25rem;
+  flex: none;
+}
+
+#compare-button {
+  margin-top: 0.75rem;
+}
+
+.comparison-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+}
+
+.comparison-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 0.75rem;
+}
+
+.comparison-table th,
+.comparison-table td {
+  padding: 0.5rem;
+  text-align: left;
+  border-bottom: 1px solid #d0d5dd;
+}
+
+.comparison-table td[data-lead="true"] {
+  font-weight: 700;
 }

@@ -314,10 +314,10 @@ def evaluate(request: VerdictRequest, rules: Rules) -> VerdictCard:
         scores=[scores[dimension] for dimension in Dimension],
         weakest_dimension=min(values, key=values.__getitem__) if len(values) == len(Dimension) else None,
         evidence=request.evidence,
-        input_evidence=request.input_evidence,
         what_would_make_go=what_if,
         sensitivity=checks,
         versions=Versions(
             engine=rules.version, rubrics=request.rubric_set_version, profile_weights=rules.profile_weights_version
         ),
+        challenges=request.objections,
     )

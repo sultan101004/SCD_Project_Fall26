@@ -21,7 +21,12 @@ from services.auth_contracts import (
     Credentials,
     Registration,
 )
+from services.gateway.compare import compare_runs
 from services.validation_contracts import (
+    ChallengeOutcome,
+    ChallengeRequest,
+    Comparison,
+    CompletedRun,
     ExampleIdea,
     IdeaDraft,
     IdeaEdit,
@@ -31,6 +36,8 @@ from services.validation_contracts import (
     RunHistory,
     ValidationRequest,
     ValidationRun,
+    WhatIfApplied,
+    WhatIfApply,
 )
 from services.verdict.contracts import Profile
 
@@ -52,6 +59,12 @@ def require_same_origin(request: Request) -> None:
     origin = request.headers.get("Origin")
     if origin is not None and origin != f"{request.url.scheme}://{request.url.netloc}":
         raise HTTPException(status.HTTP_403_FORBIDDEN, "This action must come from the application.")
+
+
+def require_no_whatif(idea: IdeaDraft) -> None:
+    # The origin of a what-if version is recorded by the orchestrator from a saved verdict, never by the client.
+    if idea.whatif is not None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Apply a proposed change from a verdict card.")
 
 
 def create_app(
@@ -94,6 +107,15 @@ def create_app(
                 raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail) from exc
             if exc.response.status_code == 409 and path == "/auth/register":
                 raise HTTPException(status.HTTP_409_CONFLICT, "An account already uses this email address.") from exc
+            if exc.response.status_code == 422 and path.endswith("/whatif"):
+                problem = exc.response.json() if exc.response.content else {}
+                reason = problem.get("detail") if isinstance(problem, dict) else None
+                raise HTTPException(
+                    status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    reason if isinstance(reason, str) else "Change the idea so it addresses the proposal.",
+                ) from exc
+            if exc.response.status_code == 409 and path.endswith("/challenge"):
+                raise HTTPException(status.HTTP_409_CONFLICT, "Only a completed run of your own idea can be challenged.") from exc
             if exc.response.status_code == 409 and path.startswith("/ideas/"):
                 raise HTTPException(status.HTTP_409_CONFLICT, "Reload the latest version before editing.") from exc
             if exc.response.status_code == 503:
@@ -236,6 +258,7 @@ def create_app(
     @api.post("/ideas", status_code=status.HTTP_201_CREATED)
     async def create_idea(idea: IdeaDraft, request: Request, token: SessionCookie = None) -> IdeaVersion:
         require_same_origin(request)
+        require_no_whatif(idea)
         return await forward(
             profiles, "POST", "/ideas", TypeAdapter(IdeaVersion), idea.model_dump(mode="json"), await idea_headers(token)
         )
@@ -256,12 +279,28 @@ def create_app(
     @api.post("/ideas/{idea_id}/versions", status_code=status.HTTP_201_CREATED)
     async def edit_idea(idea_id: UUID, idea: IdeaEdit, request: Request, token: SessionCookie = None) -> IdeaVersion:
         require_same_origin(request)
+        require_no_whatif(idea)
         return await forward(
             profiles,
             "POST",
             f"/ideas/{idea_id}/versions",
             TypeAdapter(IdeaVersion),
             idea.model_dump(mode="json", exclude_unset=True),
+            await idea_headers(token),
+        )
+
+    @api.post("/ideas/{idea_id}/whatif", status_code=status.HTTP_201_CREATED)
+    async def apply_whatif(
+        idea_id: UUID, body: WhatIfApply, request: Request, token: SessionCookie = None
+    ) -> WhatIfApplied:
+        require_same_origin(request)
+        require_no_whatif(body)
+        return await forward(
+            orchestrator,
+            "POST",
+            f"/ideas/{idea_id}/whatif",
+            TypeAdapter(WhatIfApplied),
+            body.model_dump(mode="json", exclude_unset=True),
             await idea_headers(token),
         )
 
@@ -282,6 +321,23 @@ def create_app(
         response.headers["Location"] = f"/runs/{run.run_id}"
         return run
 
+    @api.get("/compare")
+    async def compare(left: UUID, right: UUID, response: Response, token: SessionCookie = None) -> Comparison:
+        headers = await idea_headers(token)
+        response.headers["Cache-Control"] = "no-store"
+        first, second = [
+            await forward(
+                profiles, "GET", f"/runs/{run_id}", TypeAdapter[ValidationRun](ValidationRun), headers=headers
+            )
+            for run_id in (left, right)
+        ]
+        if not (
+            isinstance(first, CompletedRun) and isinstance(second, CompletedRun)
+            and first.idea is not None and second.idea is not None
+        ):
+            raise HTTPException(status.HTTP_409_CONFLICT, "Compare two completed runs of your own ideas.")
+        return compare_runs(first, second)
+
     @api.get("/runs/{run_id}")
     async def get_run(run_id: UUID, response: Response, token: SessionCookie = None) -> ValidationRun:
         response.headers["Cache-Control"] = "no-store"
@@ -291,6 +347,20 @@ def create_app(
             f"/runs/{run_id}",
             TypeAdapter[ValidationRun](ValidationRun),
             headers=await run_headers(token),
+        )
+
+    @api.post("/runs/{run_id}/challenge")
+    async def challenge_run(
+        run_id: UUID, body: ChallengeRequest, request: Request, token: SessionCookie = None
+    ) -> ChallengeOutcome:
+        require_same_origin(request)
+        return await forward(
+            orchestrator,
+            "POST",
+            f"/runs/{run_id}/challenge",
+            TypeAdapter(ChallengeOutcome),
+            body.model_dump(mode="json"),
+            await idea_headers(token),
         )
 
     @api.get("/runs")

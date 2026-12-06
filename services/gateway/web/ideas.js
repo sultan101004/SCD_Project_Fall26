@@ -10,9 +10,6 @@ const form = byId("idea-form");
 const draftFields = byId("idea-draft-fields");
 const taskList = byId("build-tasks");
 const addTask = byId("add-build-task");
-const buildSkills = byId("draft-build-skills");
-const buildResources = byId("draft-build-resources");
-const feasibilityNote = byId("draft-feasibility-note");
 const riskStatus = byId("draft-risk-status");
 const riskNote = byId("draft-risk-note");
 const alternativeFinding = byId("draft-alternative-finding");
@@ -26,6 +23,7 @@ let example;
 let library = [];
 let versions = [];
 let editing = null;
+let pendingWhatIf = null;
 
 function showMessage(id, text) {
   const message = byId(id);
@@ -127,12 +125,6 @@ function updateRiskNote() {
   riskNote.required = reviewed;
 }
 
-function updateFeasibilityNote() {
-  const reviewing = Boolean(buildSkills.value || buildResources.value);
-  byId("feasibility-note-field").hidden = !reviewing;
-  feasibilityNote.required = reviewing;
-}
-
 function updateAlternativeFields() {
   const compared = Boolean(alternativeFinding.value);
   byId("alternative-fields").hidden = !compared;
@@ -174,18 +166,15 @@ choice.addEventListener("change", async () => {
 });
 versionChoice.addEventListener("change", () => renderIdea(selectedIdea()));
 
-function openEditor(version) {
+function openEditor(version, whatIf = null) {
   editing = version;
+  pendingWhatIf = whatIf;
   form.elements.title.value = version?.title ?? "";
   form.elements.problem.value = version?.problem ?? "";
   form.elements.target_users.value = version?.target_users ?? "";
   taskList.replaceChildren();
   for (const task of version?.build_tasks ?? []) appendTask(task);
   updateEstimate();
-  buildSkills.value = version?.feasibility_review?.skills ?? "";
-  buildResources.value = version?.feasibility_review?.resources ?? "";
-  feasibilityNote.value = version?.feasibility_review?.note ?? "";
-  updateFeasibilityNote();
   riskStatus.value = version?.risk_review?.status ?? "";
   riskNote.value = version?.risk_review?.note ?? "";
   updateRiskNote();
@@ -195,9 +184,27 @@ function openEditor(version) {
   alternativeNote.value = version?.alternative_review?.note ?? "";
   updateAlternativeFields();
   byId("idea-dialog-title").textContent = version ? `Edit version ${version.version}` : "New idea";
-  byId("save-idea").textContent = version ? "Save new version" : "Save idea";
+  byId("save-idea").textContent = whatIf ? "Save and validate new version" : version ? "Save new version" : "Save idea";
+  byId("whatif-brief").hidden = !whatIf;
+  byId("whatif-brief").textContent = whatIf
+    ? `Proposed change: ${whatIf.change} Edit the idea so it does this, then save. The engine will score the new version.`
+    : "";
   showMessage("idea-form-error", "");
   dialog.showModal();
+}
+
+export async function startWhatIf(context) {
+  showMessage("idea-picker-message", "");
+  try {
+    let latest = versions[0]?.idea_id === context.ideaId ? versions : null;
+    if (!latest) latest = await request(`/ideas/${context.ideaId}/versions`, { cache: "no-store" });
+    if (latest[0].version !== context.version) {
+      throw new Error("A newer version exists. Run validation on the latest version before applying a change.");
+    }
+    openEditor(latest[0], context);
+  } catch (error) {
+    showMessage("idea-picker-message", error.message);
+  }
 }
 
 byId("new-idea-button").addEventListener("click", () => openEditor(null));
@@ -207,8 +214,6 @@ addTask.addEventListener("click", () => {
   updateEstimate();
 });
 taskList.addEventListener("input", updateEstimate);
-buildSkills.addEventListener("change", updateFeasibilityNote);
-buildResources.addEventListener("change", updateFeasibilityNote);
 riskStatus.addEventListener("change", updateRiskNote);
 alternativeFinding.addEventListener("change", updateAlternativeFields);
 byId("close-idea-dialog").addEventListener("click", () => dialog.close());
@@ -224,11 +229,6 @@ form.addEventListener("submit", async (event) => {
     problem: form.elements.problem.value.trim(),
     target_users: form.elements.target_users.value.trim(),
     build_tasks: readTasks(),
-    feasibility_review: buildSkills.value || buildResources.value ? {
-      skills: buildSkills.value,
-      resources: buildResources.value,
-      note: feasibilityNote.value.trim(),
-    } : null,
     risk_review: riskStatus.value ? { status: riskStatus.value, note: riskNote.value.trim() } : null,
     alternative_review: alternativeFinding.value ? {
       finding: alternativeFinding.value,
@@ -245,11 +245,6 @@ form.addEventListener("submit", async (event) => {
     showMessage("idea-form-error", "Enter a name and a positive number of hours for each task.");
     return;
   }
-  const feasibility = draft.feasibility_review;
-  if (feasibility && (!feasibility.skills || !feasibility.resources || !feasibility.note)) {
-    showMessage("idea-form-error", "Review skills and resources and enter a build readiness note.");
-    return;
-  }
   if (draft.risk_review && !draft.risk_review.note) {
     showMessage("idea-form-error", "Enter a short note about your review.");
     return;
@@ -260,21 +255,27 @@ form.addEventListener("submit", async (event) => {
     return;
   }
   const previous = editing;
-  const path = previous ? `/ideas/${previous.idea_id}/versions` : "/ideas";
+  const whatIf = pendingWhatIf;
+  const path = whatIf
+    ? `/ideas/${previous.idea_id}/whatif`
+    : previous ? `/ideas/${previous.idea_id}/versions` : "/ideas";
   if (previous) draft.expected_version = previous.version;
+  if (whatIf) Object.assign(draft, { run_id: whatIf.runId, change_index: whatIf.changeIndex });
   draftFields.disabled = true;
   byId("close-idea-dialog").disabled = true;
   try {
-    const saved = await request(path, {
+    const response = await request(path, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(draft),
     });
+    const saved = whatIf ? response.idea : response;
     library = [saved, ...library.filter((item) => item.idea_id !== saved.idea_id)];
     renderLibrary(saved.idea_id);
     renderVersions(previous ? [saved, ...versions.filter((item) => item.version !== saved.version)] : [saved]);
     showMessage("idea-picker-message", `Version ${saved.version} saved.`);
     dialog.close();
+    if (whatIf) document.dispatchEvent(new CustomEvent("whatif-applied", { detail: { runId: response.run_id } }));
   } catch (error) {
     showMessage("idea-form-error", error.message);
   } finally {

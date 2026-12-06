@@ -87,6 +87,7 @@
           <h2 id="history-title">Run history</h2>
           <p class="hint history-message" id="history-status" role="status"></p>
           <ul class="history-list" id="history-list"></ul>
+          <button class="secondary" id="compare-button" type="button" disabled>Compare two selected runs</button>
           <button class="secondary history-more" id="history-more" type="button" hidden>Load older runs</button>
         </section>
       </div>
@@ -102,6 +103,15 @@
           <p>The engine checks the evidence, your hours, risk, and existing alternatives before it calculates a score.</p>
         </div>
 
+        <div id="comparison" hidden>
+          <div class="comparison-heading">
+            <h3 id="comparison-title" tabindex="-1">Side-by-side comparison</h3>
+            <button class="secondary" id="close-comparison" type="button">Close</button>
+          </div>
+          <p class="hint" id="comparison-summary"></p>
+          <table class="comparison-table" id="comparison-table"></table>
+        </div>
+
         <div id="verdict-card" hidden>
           <p id="run-idea" class="run-idea" hidden></p>
           <p id="run-profile" class="hint run-profile"></p>
@@ -115,6 +125,7 @@
           <ul class="checks" id="gate-checks"></ul>
           <p class="hint review-summary" id="run-risk-review" hidden></p>
           <p class="hint review-summary" id="run-alternative-review" hidden></p>
+          <p class="hint review-summary" id="run-whatif" hidden></p>
           <details class="detail evidence" id="evidence-section">
             <summary id="evidence-title">Evidence</summary>
             <p id="evidence-summary" class="hint"></p>
@@ -123,9 +134,9 @@
           <h3>Dimension scores</h3>
           <p class="hint" id="score-hint"></p>
           <div id="dimension-scores"></div>
-          <details class="detail evidence" id="run-input-evidence" hidden>
-            <summary>Saved inputs used for scoring</summary>
-            <ul id="run-input-evidence-list"></ul>
+          <details class="detail" id="challenges-section" open hidden>
+            <summary>Challenges</summary>
+            <ul id="challenges-list"></ul>
           </details>
           <details class="detail" id="sensitivity-section" hidden>
             <summary>What could flip this verdict?</summary>
@@ -135,6 +146,7 @@
           <div class="what-if" id="what-if" hidden>
             <h3>What could improve the result?</h3>
             <p id="what-if-text"></p>
+            <button class="secondary" id="apply-what-if" type="button" hidden>Apply as a new version</button>
           </div>
         </div>
       </section>
@@ -146,6 +158,7 @@
       <button class="text-button" id="close-idea-dialog" type="button" aria-label="Close">✕</button>
     </div>
     <form id="idea-form">
+      <p class="hint" id="whatif-brief" hidden></p>
       <fieldset id="idea-draft-fields">
         <label for="draft-title">Title</label>
         <input id="draft-title" name="title" maxlength="120" required autofocus>
@@ -161,25 +174,6 @@
           <p class="hint">Add the tasks needed for this version and estimate the hours for each.</p>
           <div id="build-tasks"></div>
           <button class="secondary" id="add-build-task" type="button">Add task</button>
-          <h4 class="build-readiness-title">Skills and resources</h4>
-          <label for="draft-build-skills">Skills for this build</label>
-          <select id="draft-build-skills">
-            <option value="">Review pending</option>
-            <option value="ready">Skills ready</option>
-            <option value="learning_planned">Learning time included in the estimate</option>
-            <option value="missing">Required skill still missing</option>
-          </select>
-          <label for="draft-build-resources">Tools and compute</label>
-          <select id="draft-build-resources">
-            <option value="">Review pending</option>
-            <option value="ready">Tools and compute available</option>
-            <option value="missing">Required resource missing</option>
-          </select>
-          <div id="feasibility-note-field" hidden>
-            <label for="draft-feasibility-note">Build readiness note</label>
-            <textarea id="draft-feasibility-note" rows="2" maxlength="500" aria-describedby="feasibility-note-hint"></textarea>
-            <p class="hint" id="feasibility-note-hint">Name the skills and tools you can use and anything you still need.</p>
-          </div>
         </section>
         <section class="idea-editor-section" aria-labelledby="risk-review-title">
           <h3 id="risk-review-title">Legal and safety review</h3>

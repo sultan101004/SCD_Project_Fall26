@@ -64,6 +64,39 @@ Sign in and validate an original idea. The orchestrator sends the idea text to P
 
 The evidence check needs three independent sources across two platforms. Passing it moves the run to the effort check.
 
+## Add Product Hunt as a third source
+
+Create a developer token at [producthunt.com/v2/oauth/applications](https://www.producthunt.com/v2/oauth/applications) and keep it out of the repository.
+
+```sh
+cp .env.example .env     # then set PRODUCT_HUNT_TOKEN
+docker compose up -d --build --wait
+docker compose run --rm scout --source producthunt
+```
+
+The tool service calls the official GraphQL API for ten fixed topics, caches results for 30 minutes and spaces requests out. Only public https product pages are kept. Without a token the service answers 503 and `--source all` skips Product Hunt, so the other sources keep working. Cards from Product Hunt show the source **Product Hunt** in the evidence list.
+
+## Collect many more cards
+
+```sh
+docker compose run --rm --build scout --depth 3                       # all sources, 300 results per theme or topic
+docker compose run --rm -v "$PWD/data:/data" scout --depth 3 --snapshot /data/cards.jsonl
+docker compose run --rm -v "$PWD/data:/data" scout --from-snapshot /data/cards.jsonl   # offline reload
+```
+
+`--depth 1-5` sets how many pages to read for each of the 25 GitHub topics and 25 Hacker News search themes. The Hacker News search comes from the official [HN Search API](https://hn.algolia.com/api). Stories seen in a feed and in a search are saved once. Depth 3 takes about 15 minutes because GitHub allows ten searches a minute without a token. A 1,600-card sample (800 Hacker News, 800 GitHub) is committed in `data/`. A depth 3 run collected 13,625 cards. The snapshot is a sorted JSON Lines file, so a lost database or an unreachable site does not stop the project.
+
+## Measure retrieval quality
+
+[eval/retrieval/queries.jsonl](eval/retrieval/queries.jsonl) holds 25 queries, each labelled with the cards in [data/cards-snapshot.jsonl](data/cards-snapshot.jsonl) that answer it. Load the snapshot, then run the evaluation against a reachable knowledge service (for example a local `uvicorn services.knowledge.api:app --port 8004`).
+
+```sh
+docker compose run --rm -v "$PWD/data:/data" scout --from-snapshot /data/cards-snapshot.jsonl
+python -m eval.retrieval.evaluate --knowledge-url http://127.0.0.1:8004
+```
+
+It writes `eval/results/retrieval.json` and exits with status 1 if recall@5, hit rate@5 or MRR falls more than 0.02 below [baseline.json](eval/retrieval/baseline.json). Current full-text search: recall@5 0.61, hit rate@5 1.00, MRR 0.76. Labels were drafted by matching intent terms in the snapshot, so a teammate should review them. Run with `--write-baseline` after an intended change.
+
 ## Estimate build effort
 
 With an original idea selected, choose **Edit latest** and use **Add task** under **Build estimate**. For the benchmark example, try 20 hours for writing scenarios, 35 for building the scorer, and 25 for testing and packaging. Save the new version to record the 80-hour estimate.
@@ -100,23 +133,46 @@ The `demand-pain@v1` baseline checks Ask HN excerpts for a firsthand difficulty 
 
 This phase adds a rules-based scorer. The model-assisted judgment and confidence calibration in the brief are still to come. The scorer can show a partial result when the verdict stops at a required check. A combined score still needs supported scores for all six dimensions.
 
-## Read the competition score
+## Score the other dimensions
 
-In a practice revision of your tabletop benchmark, compare with **D20 Bench** using its retrieved source. Select **Same users and features, no meaningful gap** and rerun. Under **Dimension scores**, the same comparison yields **Competition 3/5** and **Differentiation 2/5**. The alternatives check stops the run with **NO-GO**.
+Run an idea that has a build estimate, a completed legal and safety review and a source-linked comparison. **Dimension scores** now fill in all six rows, and the verdict card shows a combined score and a GO, PIVOT or NO-GO decision. Every number cites retrieved evidence, and a score with nothing to cite shows **Abstained**.
 
-If you can describe a meaningful gap, revise the comparison and rerun. Differentiation rises to **3/5** and the alternatives check passes. Competition stays at **3/5** because the same direct competitor exists.
+| Dimension | Rubric | How it is scored |
+| --- | --- | --- |
+| Demand and pain | `demand-pain@v1` | Independent firsthand reports in Ask HN posts. |
+| Competition | `competition-density@v1` | Distinct matching products (repositories and Show HN launches). Discussions do not count. Zero products scores 5, one scores 4, and ten or more score 1.5. |
+| Differentiation | `alternative-comparison@v1` | Your comparison finding. Overlap with no gap scores 2, overlap with a gap 3, and different users or features 4. |
+| Feasibility | `feasibility-margin@v1` | The share of your available hours the plan uses. At most half scores 5 and all of them scores 2.5. |
+| Risk | `risk-score@v1` | Concerns your review accepted cost half a point each. Concerns raised only by similar projects cost half a point each, up to one point. |
+| Learning value | `learning-value@v1` | Skill areas exercised, CV-ready outcomes (public artifact, measurable result, deployed system) and your goal. |
 
-The `competition@v1` baseline uses one direct competitor from your review and cites the matching retrieved source. It uses the midpoint provisionally and leaves confidence at zero until there is independent assessment. A different audience or feature set yields an abstention, since that comparison alone cannot tell us how crowded the market is.
+Try the Risk score by writing a problem that mentions personal data and an unofficial API, and compare it with a plain scheduling idea. The reason lists the concerns it found. Rules and the numbers behind each band are in [services/orchestrator](services/orchestrator). The scores are rules-based baselines. Their thresholds and bands are not tuned against human labels yet.
 
-## Score build feasibility
+## Model-assisted scoring
 
-Open **Edit latest → Build estimate → Skills and resources**. With your 80-hour benchmark, mark the skills and tools you have and write a short note. For a practice review, use `I can write and test Python on my laptop.` Save and validate with 110 hours available. The **Feasibility** row should show **5/5** and a 30-hour reserve. Open its citation to see the plan and hours used for that run.
+A hosted model can add a judgment to each rules-based score. Code, not the model, decides the final number. The model sees the rubric meaning, the idea and the retrieved evidence as data, and it must reply with JSON that cites only evidence it was given. The orchestrator averages its score with the rules score in half points, adds its valid citations, raises confidence when the two agree and lowers it when they differ by more than a point and a half. Any failure keeps the rules score, so validation never depends on the model.
 
-Run the same version with 80 hours available. The hours check still passes, and the score drops to **2/5** because the plan has no time in reserve. Try 110 hours again with a new version that records a missing resource. The time check passes and the score drops to **1/5**.
+```sh
+export ANTHROPIC_API_KEY=...        # stays in your shell, never in the repository
+export SCORER_URL=http://scorer:8000
+docker compose --profile assist up -d --build --wait
+```
 
-Under `feasibility@v1`, a plan needs at least 20% of available time in reserve for **5/5**. A reserve from 10% to under 20% gives **4/5**, and a smaller positive reserve gives **3/5**. Planned learning caps the score at 3, and a missing skill or resource caps it at 1. An estimate over the available hours gives 0. Reviews and estimates are self-reported, so the baseline uses provisional confidence. The scorer abstains if either the estimate or the review is missing.
+Model-assisted rows show a model name such as `rules-based+claude-haiku-5-5`, and the reason says whether the model agreed. The fine-tuned 1B to 3B model (M10) is still to come. This service is the slot it plugs into: `POST /score` takes a rubric, an idea and evidence and returns a score, confidence and cited ids.
 
-The plan citation is stored as private run input evidence. It can support the feasibility score without adding a source or platform to the public evidence check. Opening a saved run shows the hours and note it used.
+## Challenge a score
+
+Open a run of one of your own ideas and press **Challenge this score** under a dimension. A skeptic looks for evidence against that score. A critic re-checks the claim from the cited evidence alone. If the critic cannot confirm it, the score stands and the card says why. If it confirms the claim, the Verdict Engine lowers that score by 0.5 and its confidence by 0.1 and saves the result as a new run. The original run does not change, and the new card lists its challenges. The same claim is not raised twice.
+
+Try it on **Demand and pain** when the score rests on two independent sources, and on **Feasibility** when the plan uses less than three quarters of your hours (the critic defends it).
+
+## Apply a what-if change
+
+When a verdict is PIVOT, **What could improve the result?** can propose a change, for example raising Feasibility to 4.5. Choose **Apply as a new version**, edit the idea so it does what the proposal says (for example reduce the build tasks), and save. The app stores the next version, links it to the proposal, and validates it with the same profile. Version 2's card shows the projected score next to the actual one. An edit that changes nothing is refused, and only the orchestrator can record where a version came from.
+
+## Compare two ideas
+
+In **Run history**, tick two completed runs of your ideas and choose **Compare the 2 selected runs**. The table lines them up on all six dimensions, the combined score, the verdict and the profile used. A gap under a quarter point is a tie. If the runs used different goals or hours, the summary says so, because weights and feasibility then differ.
 
 ## Try the Verdict Engine directly
 
@@ -185,8 +241,8 @@ Kustomize generates the rules ConfigMap from the same JSON as the local service.
 
 ## Remaining project work
 
-1. Add evidence-backed scoring for the other dimensions, model-assisted judgment, and the critic. Expand to a third official source and add hybrid retrieval with reranking.
-2. Wire up approvals, live traces, what-if versions, and idea comparison.
+1. Add hybrid retrieval with reranking, then train the fine-tuned scorer and compare it with the base and hosted models.
+2. Wire up approvals and live traces.
 3. Build the Discover workflow, then evaluate retrieval, train and compare scoring models, and calibrate the verdict rules against human labels.
 4. Add the required pull request checks and Jenkins pipeline as the services land. Complete Kubernetes integration, AgenticOps evaluation, and the submission evidence.
 

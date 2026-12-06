@@ -2,24 +2,48 @@ import argparse
 import logging
 import os
 from datetime import UTC, datetime
+from itertools import product
+from pathlib import Path
 
 import httpx
 from pydantic import HttpUrl, TypeAdapter
 
 from services.evidence_contracts import (
     GITHUB_TOPICS,
+    HACKER_NEWS_THEMES,
+    PRODUCT_HUNT_TOPICS,
     CollectionReport,
     EvidenceCard,
     GitHubRepository,
     HackerNewsStory,
+    ProductHuntLaunch,
     StoryId,
 )
 
 FEED_SCHEMA = TypeAdapter(list[StoryId])
 STORY_SCHEMA = TypeAdapter[HackerNewsStory | None](HackerNewsStory | None)
 REPOSITORY_SCHEMA = TypeAdapter(list[GitHubRepository])
+LAUNCH_SCHEMA = TypeAdapter(list[ProductHuntLaunch])
+SOURCES = ("all", "hackernews", "github", "producthunt")
 FEEDS = ("ask", "show")
+INGEST_BATCH = 100
 logger = logging.getLogger(__name__)
+
+
+def hacker_news_card(story: HackerNewsStory, collected_at: datetime) -> EvidenceCard:
+    card_id = f"hn:{story.id}"
+    return EvidenceCard(
+        card_id=card_id,
+        evidence_id=f"{card_id}#c0",
+        title=story.title,
+        quote=story.text or None,
+        source="hackernews",
+        independence_key=story.independence_key,
+        project_key=story.project_key,
+        url=HttpUrl(f"https://news.ycombinator.com/item?id={story.id}"),
+        published_at=story.published_at,
+        collected_at=collected_at,
+    )
 
 
 def collect_hacker_news(tools: httpx.Client, per_feed: int, collected_at: datetime) -> list[EvidenceCard]:
@@ -42,30 +66,18 @@ def collect_hacker_news(tools: httpx.Client, per_feed: int, collected_at: dateti
                 break
             if story is None:
                 continue
-            card_id = f"hn:{story.id}"
-            cards[story.id] = EvidenceCard(
-                card_id=card_id,
-                evidence_id=f"{card_id}#c0",
-                title=story.title,
-                quote=story.text or None,
-                source="hackernews",
-                independence_key=story.independence_key,
-                project_key=story.project_key,
-                url=HttpUrl(f"https://news.ycombinator.com/item?id={story.id}"),
-                published_at=story.published_at,
-                collected_at=collected_at,
-            )
+            cards[story.id] = hacker_news_card(story, collected_at)
     return list(cards.values())
 
 
-def collect_github(tools: httpx.Client, collected_at: datetime) -> list[EvidenceCard]:
+def collect_github(tools: httpx.Client, collected_at: datetime, depth: int = 1) -> list[EvidenceCard]:
     cards: dict[int, EvidenceCard] = {}
-    for topic in GITHUB_TOPICS:
+    for topic, page in product(GITHUB_TOPICS, range(1, depth + 1)):
         try:
-            result = tools.get(f"/github/repositories/{topic}").raise_for_status()
+            result = tools.get(f"/github/repositories/{topic}", params={"page": page}).raise_for_status()
             repositories = REPOSITORY_SCHEMA.validate_json(result.content)
         except (httpx.HTTPError, ValueError) as exc:
-            logger.warning("Could not collect the GitHub %s topic (%s).", topic, type(exc).__name__)
+            logger.warning("Could not collect GitHub %s page %s (%s).", topic, page, type(exc).__name__)
             continue
         for repository in repositories:
             card_id = f"gh:{repository.id}"
@@ -84,19 +96,71 @@ def collect_github(tools: httpx.Client, collected_at: datetime) -> list[Evidence
     return list(cards.values())
 
 
-def ingest(tool_url: str, knowledge_url: str, per_feed: int, source: str = "all") -> CollectionReport:
+def collect_hacker_news_search(tools: httpx.Client, collected_at: datetime, depth: int) -> list[EvidenceCard]:
+    cards: dict[int, EvidenceCard] = {}
+    for theme, page in product(HACKER_NEWS_THEMES, range(depth)):
+        try:
+            result = tools.get(f"/hn/search/{theme}", params={"page": page}).raise_for_status()
+            stories = TypeAdapter(list[HackerNewsStory]).validate_json(result.content)
+        except (httpx.HTTPError, ValueError) as exc:
+            logger.warning("Could not search Hacker News for %s page %s (%s).", theme, page, type(exc).__name__)
+            continue
+        for story in stories:
+            cards[story.id] = hacker_news_card(story, collected_at)
+    return list(cards.values())
+
+
+def collect_product_hunt(tools: httpx.Client, collected_at: datetime) -> list[EvidenceCard]:
+    cards: dict[int, EvidenceCard] = {}
+    for topic in PRODUCT_HUNT_TOPICS:
+        try:
+            result = tools.get(f"/producthunt/posts/{topic}").raise_for_status()
+            launches = LAUNCH_SCHEMA.validate_json(result.content)
+        except (httpx.HTTPError, ValueError) as exc:
+            logger.warning("Could not collect the Product Hunt %s topic (%s).", topic, type(exc).__name__)
+            continue
+        for launch in launches:
+            card_id = f"ph:{launch.id}"
+            cards[launch.id] = EvidenceCard(
+                card_id=card_id,
+                evidence_id=f"{card_id}#c0",
+                title=launch.title,
+                quote=launch.description or None,
+                source="producthunt",
+                independence_key=launch.independence_key,
+                project_key=launch.project_key,
+                url=launch.url,
+                published_at=launch.published_at,
+                collected_at=collected_at,
+            )
+    return list(cards.values())
+
+
+def collect(tool_url: str, per_feed: int, source: str, depth: int) -> list[EvidenceCard]:
     collected_at = datetime.now(UTC)
-    batches = []
-    with httpx.Client(base_url=tool_url, timeout=15, trust_env=False) as tools:
+    cards: dict[str, EvidenceCard] = {}
+    with httpx.Client(base_url=tool_url, timeout=30, trust_env=False) as tools:
         if source in ("all", "hackernews"):
-            batches.append(collect_hacker_news(tools, per_feed, collected_at))
+            for card in collect_hacker_news(tools, per_feed, collected_at):
+                cards[card.card_id] = card
+            for card in collect_hacker_news_search(tools, collected_at, depth):
+                cards.setdefault(card.card_id, card)
         if source in ("all", "github"):
-            batches.append(collect_github(tools, collected_at))
-    if not any(batches):
+            for card in collect_github(tools, collected_at, depth):
+                cards[card.card_id] = card
+        if source in ("all", "producthunt"):
+            for card in collect_product_hunt(tools, collected_at):
+                cards[card.card_id] = card
+    return list(cards.values())
+
+
+def save(knowledge_url: str, cards: list[EvidenceCard]) -> CollectionReport:
+    if not cards:
         raise ValueError("No usable evidence was returned.")
     saved = total = 0
-    with httpx.Client(base_url=knowledge_url, timeout=5, trust_env=False) as knowledge:
-        for batch in filter(None, batches):
+    with httpx.Client(base_url=knowledge_url, timeout=15, trust_env=False) as knowledge:
+        for start in range(0, len(cards), INGEST_BATCH):
+            batch = cards[start:start + INGEST_BATCH]
             result = knowledge.post("/ingest", json=[card.model_dump(mode="json") for card in batch])
             report = CollectionReport.model_validate_json(result.raise_for_status().content)
             saved += report.saved
@@ -104,18 +168,41 @@ def ingest(tool_url: str, knowledge_url: str, per_feed: int, source: str = "all"
     return CollectionReport(saved=saved, total=total)
 
 
+def write_snapshot(path: Path, cards: list[EvidenceCard]) -> None:
+    ordered = sorted(cards, key=lambda card: card.card_id)
+    path.write_text("".join(card.model_dump_json() + "\n" for card in ordered), encoding="utf-8")
+
+
+def read_snapshot(path: Path) -> list[EvidenceCard]:
+    return [EvidenceCard.model_validate_json(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
+
+
+def ingest(tool_url: str, knowledge_url: str, per_feed: int, source: str = "all", depth: int = 1) -> CollectionReport:
+    return save(knowledge_url, collect(tool_url, per_feed, source, depth))
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Collect public Hacker News stories and GitHub repositories.")
+    parser = argparse.ArgumentParser(description="Collect public Hacker News stories, GitHub repositories and Product Hunt launches.")
     parser.add_argument("--per-feed", type=int, choices=range(1, 41), metavar="1-40", default=24)
-    parser.add_argument("--source", choices=("all", "hackernews", "github"), default="all")
+    parser.add_argument("--source", choices=SOURCES, default="all")
+    parser.add_argument(
+        "--depth", type=int, choices=range(1, 6), metavar="1-5", default=1,
+        help="pages per GitHub topic and per Hacker News search theme (100 results each)",
+    )
+    parser.add_argument("--snapshot", type=Path, help="also write the collected cards to this JSON Lines file")
+    parser.add_argument("--from-snapshot", type=Path, help="load cards from a snapshot instead of the internet")
     options = parser.parse_args()
+    knowledge_url = os.environ.get("KNOWLEDGE_URL", "http://127.0.0.1:8004")
     try:
-        report = ingest(
-            os.environ.get("TOOL_URL", "http://127.0.0.1:8005"),
-            os.environ.get("KNOWLEDGE_URL", "http://127.0.0.1:8004"),
-            options.per_feed,
-            options.source,
-        )
+        if options.from_snapshot is not None:
+            report = save(knowledge_url, read_snapshot(options.from_snapshot))
+        else:
+            cards = collect(
+                os.environ.get("TOOL_URL", "http://127.0.0.1:8005"), options.per_feed, options.source, options.depth
+            )
+            if options.snapshot is not None and cards:
+                write_snapshot(options.snapshot, cards)
+            report = save(knowledge_url, cards)
     except (httpx.HTTPError, ValueError) as exc:
         raise SystemExit(f"Evidence collection could not finish: {exc}") from exc
     print(f"Saved {report.saved} public evidence cards. The knowledge base has {report.total} cards.")

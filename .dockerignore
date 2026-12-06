@@ -10,6 +10,7 @@
 !services/validation_contracts.py
 !services/auth_contracts.py
 !services/evidence_contracts.py
+!services/scoring_contracts.py
 !services/gateway/
 !services/gateway/*.py
 !services/gateway/web/
@@ -24,8 +25,10 @@
 !services/profiles/requirements.txt
 !services/profiles/migrations/
 !services/profiles/migrations/*.sql
+!services/scorer/
+!services/scorer/*.py
 !services/scout/
-!services/scout/main.py
+!services/scout/*.py
 !services/tools/
 !services/tools/*.py
 !services/verdict/

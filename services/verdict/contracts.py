@@ -114,12 +114,6 @@ class Evidence(Contract):
     quote: Annotated[str, Field(min_length=1, max_length=1600)] | None = None
 
 
-class InputEvidence(Contract):
-    evidence_id: Label
-    title: Annotated[str, Field(min_length=1, max_length=300)]
-    quote: Annotated[str, Field(min_length=1, max_length=1600)]
-
-
 class DimensionScore(Contract):
     dimension: Dimension
     score: ScoreValue | None
@@ -145,6 +139,8 @@ class Objection(Contract):
     dimension: Dimension
     evidence_ids: list[Label]
     supported: Annotated[bool, Field(strict=True)]
+    claim: Annotated[str, Field(max_length=500)] | None = None
+    critic_note: Annotated[str, Field(max_length=500)] | None = None
 
     @model_validator(mode="after")
     def check_support(self) -> Self:
@@ -162,7 +158,6 @@ class VerdictRequest(Contract):
     rubric_set_version: Label
     scores: Annotated[list[DimensionScore], Field(min_length=6, max_length=6)]
     evidence: list[Evidence]
-    input_evidence: list[InputEvidence] | None = None
     objections: list[Objection] = Field(default_factory=list)
 
     @model_validator(mode="after")
@@ -181,11 +176,6 @@ class VerdictRequest(Contract):
             provenance = (item.source, item.independence_key)
             if card_provenance.setdefault(item.card_id, provenance) != provenance:
                 raise ValueError("chunks of the same card must share source and independence key")
-
-        for input_item in self.input_evidence or []:
-            if input_item.evidence_id in evidence_ids:
-                raise ValueError("evidence IDs must be unique")
-            evidence_ids.add(input_item.evidence_id)
 
         citations = {identifier for score in self.scores for identifier in score.evidence_ids}
         citations.update(identifier for objection in self.objections for identifier in objection.evidence_ids)
@@ -246,7 +236,7 @@ class VerdictCard(Contract):
     scores: list[DimensionScore]
     weakest_dimension: Dimension | None
     evidence: list[Evidence]
-    input_evidence: list[InputEvidence] | None = None
     what_would_make_go: WhatIfResult
     sensitivity: Sensitivity
     versions: Versions
+    challenges: list[Objection] = Field(default_factory=list)

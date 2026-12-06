@@ -1,6 +1,6 @@
 import { accountReady } from "./auth.js";
 import { byId, element, request } from "./dom.js";
-import { initializeIdeas, selectedIdea } from "./ideas.js";
+import { initializeIdeas, selectedIdea, startWhatIf } from "./ideas.js";
 
 const form = byId("profile");
 const fields = byId("profile-fields");
@@ -9,6 +9,7 @@ const formatter = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 })
 const dateFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 const historyPanel = byId("history-panel");
 const historyMore = byId("history-more");
+const picked = new Set();
 let historyCursor = null;
 let historyRequest = 0;
 
@@ -44,6 +45,7 @@ const verdicts = {
 const sourceNames = {
   hackernews: "Hacker News",
   github: "GitHub",
+  producthunt: "Product Hunt",
 };
 
 const checks = {
@@ -89,9 +91,85 @@ function historyEntry(run) {
   badge.dataset.tone = tone;
   button.append(label, badge);
   button.addEventListener("click", () => viewSavedRun(run.run_id));
+  row.className = "history-row";
   row.append(button);
+  if (run.idea && run.verdict) {
+    const pick = element("input", undefined, "history-pick");
+    pick.type = "checkbox";
+    pick.checked = picked.has(run.run_id);
+    pick.setAttribute("aria-label", `Select ${describeIdea(run.idea)} for comparison`);
+    pick.addEventListener("change", () => {
+      if (pick.checked) picked.add(run.run_id);
+      else picked.delete(run.run_id);
+      updateCompareButton();
+    });
+    row.prepend(pick);
+  }
   return row;
 }
+
+function updateCompareButton() {
+  const button = byId("compare-button");
+  button.disabled = picked.size !== 2;
+  button.textContent = picked.size === 2 ? "Compare the 2 selected runs" : `Select 2 runs to compare (${picked.size} selected)`;
+  for (const box of document.querySelectorAll(".history-pick")) box.disabled = !box.checked && picked.size >= 2;
+}
+
+function comparisonRow(label, left, right, ahead) {
+  const row = element("tr");
+  const cells = [element("th", label), element("td", left), element("td", right)];
+  cells[0].scope = "row";
+  cells[1].dataset.lead = String(ahead === "left");
+  cells[2].dataset.lead = String(ahead === "right");
+  row.append(...cells);
+  return row;
+}
+
+function renderComparison(result) {
+  const { left, right } = result;
+  const heading = element("tr");
+  heading.append(element("th", "Dimension"), element("th", describeIdea({ title: left.title, version: left.version })),
+    element("th", describeIdea({ title: right.title, version: right.version })));
+  const measure = (value) => (value === null ? "No score" : `${formatter.format(value)} / 5`);
+  const rows = result.dimensions.map((item) => comparisonRow(dimensions[item.dimension], measure(item.left), measure(item.right), item.ahead));
+  const total = (run) => (run.score === null ? "—" : `${formatter.format(run.score)} / 100`);
+  const lead = left.score !== null && right.score !== null && left.score !== right.score
+    ? (left.score > right.score ? "left" : "right") : null;
+  rows.push(
+    comparisonRow("Combined score", total(left), total(right), lead),
+    comparisonRow("Verdict", verdicts[left.verdict][0], verdicts[right.verdict][0], null),
+    comparisonRow("Profile", describeProfile(left.profile), describeProfile(right.profile), null),
+  );
+  byId("comparison-summary").textContent = result.summary;
+  byId("comparison-table").replaceChildren(element("thead"), element("tbody"));
+  byId("comparison-table").tHead.append(heading);
+  byId("comparison-table").tBodies[0].append(...rows);
+}
+
+async function compareSelected() {
+  const [first, second] = [...picked];
+  const button = byId("compare-button");
+  button.disabled = true;
+  showError("");
+  try {
+    renderComparison(await request(`/compare?left=${first}&right=${second}`, { cache: "no-store" }));
+    byId("verdict-card").hidden = true;
+    byId("verdict-badge").hidden = true;
+    byId("empty-state").hidden = true;
+    byId("comparison").hidden = false;
+    byId("comparison-title").focus();
+  } catch (error) {
+    showError(error.message);
+  } finally {
+    updateCompareButton();
+  }
+}
+
+byId("compare-button").addEventListener("click", compareSelected);
+byId("close-comparison").addEventListener("click", () => {
+  byId("comparison").hidden = true;
+  byId("empty-state").hidden = false;
+});
 
 async function loadHistory(older = false) {
   if (historyPanel.hidden || (older && !historyCursor)) return;
@@ -110,6 +188,7 @@ async function loadHistory(older = false) {
     historyCursor = page.next_before;
     historyMore.hidden = !historyCursor;
     message.textContent = list.children.length ? "" : "Your validation runs will appear here.";
+    updateCompareButton();
   } catch {
     if (requestNumber === historyRequest) message.textContent = "Could not load run history. Refresh to try again.";
   } finally {
@@ -119,7 +198,6 @@ async function loadHistory(older = false) {
 
 function renderEvidence(card, original) {
   const references = new Map();
-  const details = byId("evidence-section");
   const evidence = card.evidence.map((item, index) => {
     const source = sourceNames[item.source] ?? item.source;
     const label = original ? item.title ?? source : `Sample ${source} · ${item.evidence_id}`;
@@ -138,9 +216,10 @@ function renderEvidence(card, original) {
     } else {
       entry.textContent = label;
     }
-    references.set(item.evidence_id, { id: entry.id, label, details });
+    references.set(item.evidence_id, { id: entry.id, label });
     return entry;
   });
+  const details = byId("evidence-section");
   byId("evidence-title").textContent = original ? `Retrieved evidence (${evidence.length})` : "Sample evidence";
   byId("evidence-summary").textContent = original
     ? (evidence.length ? "These public results matched terms in your idea." : "No evidence was attached to this run.")
@@ -151,21 +230,7 @@ function renderEvidence(card, original) {
   return references;
 }
 
-function renderInputEvidence(items, references) {
-  const details = byId("run-input-evidence");
-  const entries = items.map((item, index) => {
-    const entry = element("li");
-    entry.id = `input-evidence-${index + 1}`;
-    entry.append(element("strong", item.title), element("p", item.quote, "hint review-summary"));
-    references.set(item.evidence_id, { id: entry.id, label: item.title, details });
-    return entry;
-  });
-  byId("run-input-evidence-list").replaceChildren(...entries);
-  details.open = false;
-  details.hidden = entries.length === 0;
-}
-
-function renderDimensions(card, references) {
+function renderDimensions(card, references, challengeable) {
   if (card.scores.every((item) => item.score === null)) {
     byId("score-hint").textContent = "Expand a dimension to see why it has no score yet.";
   } else if (card.score === null) {
@@ -177,9 +242,7 @@ function renderDimensions(card, references) {
   }
   const rows = card.scores.map((item) => {
     const row = element("details", undefined, "score");
-    row.open = (item.dimension === "demand_pain" && item.model === "rules-based")
-      || (item.dimension === "competition" && item.rubric_version === "competition@v1" && item.score !== null)
-      || (item.dimension === "feasibility" && item.model === "build-plan");
+    row.open = item.dimension === "demand_pain" && item.model === "rules-based";
     const summary = element("summary");
     const measure = element("strong", item.score === null ? "Abstained" : `${formatter.format(item.score)} / 5`);
     measure.append(element("small", `${card.weights[item.dimension]}% weight`));
@@ -189,14 +252,61 @@ function renderDimensions(card, references) {
       const reference = references.get(evidenceId);
       const link = element("a", reference.label);
       link.href = `#${reference.id}`;
-      link.addEventListener("click", () => { reference.details.open = true; });
+      link.addEventListener("click", () => { byId("evidence-section").open = true; });
       const citation = element("p");
       citation.append(link);
       row.append(citation);
     }
+    if (challengeable && item.score !== null) row.append(challengeControl(card, item));
     return row;
   });
   byId("dimension-scores").replaceChildren(...rows);
+}
+
+function challengeControl(card, item) {
+  const control = element("div", undefined, "challenge");
+  const button = element("button", "Challenge this score", "secondary");
+  button.type = "button";
+  const result = element("p", undefined, "hint");
+  result.setAttribute("role", "status");
+  result.hidden = true;
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    result.hidden = false;
+    result.textContent = "The skeptic is checking this score against its evidence…";
+    try {
+      const outcome = await request(`/runs/${card.run_id}/challenge`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ dimension: item.dimension }),
+      });
+      result.textContent = outcome.objection?.claim
+        ? `${outcome.objection.claim} ${outcome.objection.critic_note}`
+        : outcome.message;
+      if (outcome.run_id) {
+        result.textContent += " Opening the re-scored run…";
+        await viewSavedRun(outcome.run_id);
+        loadHistory();
+        return;
+      }
+    } catch (error) {
+      result.textContent = error.message;
+    }
+    button.disabled = false;
+  });
+  control.append(button, result);
+  return control;
+}
+
+function renderChallenges(card) {
+  const section = byId("challenges-section");
+  section.hidden = card.challenges.length === 0;
+  const items = card.challenges.map((challenge) => {
+    const verdict = challenge.supported ? "Accepted by the critic" : "Defended";
+    const entry = element("li", `${dimensions[challenge.dimension]} · ${verdict}. ${challenge.claim ?? ""} ${challenge.critic_note ?? ""}`);
+    return entry;
+  });
+  byId("challenges-list").replaceChildren(...items);
 }
 
 function renderSensitivity(card) {
@@ -230,14 +340,14 @@ function renderAlternative(card, comparison) {
   }
 }
 
-function renderCard({ verdict: card, profile, idea }) {
+function renderCard({ run_id: runId, verdict: card, profile, idea, challenged_run: challengedRun }) {
   const badge = byId("verdict-badge");
   const [label, tone] = verdicts[card.verdict];
   badge.textContent = label;
   badge.dataset.tone = tone;
   badge.hidden = false;
   byId("run-idea").hidden = !idea;
-  byId("run-idea").textContent = idea ? describeIdea(idea) : "";
+  byId("run-idea").textContent = idea ? `${describeIdea(idea)}${challengedRun ? " · After a challenge" : ""}` : "";
   const estimate = idea?.estimated_hours;
   byId("run-profile").textContent = estimate == null
     ? describeProfile(profile)
@@ -269,17 +379,29 @@ function renderCard({ verdict: card, profile, idea }) {
   review.hidden = !note;
   review.textContent = note ? `Your review · ${note}` : "";
   renderAlternative(card, idea?.alternative_review);
-  const references = renderEvidence(card, Boolean(idea));
-  renderInputEvidence(card.input_evidence ?? [], references);
-  renderDimensions(card, references);
+  renderDimensions(card, renderEvidence(card, Boolean(idea)), Boolean(idea));
+  renderChallenges(card);
   renderSensitivity(card);
 
+  const origin = idea?.whatif;
+  const whatIfNote = byId("run-whatif");
+  whatIfNote.hidden = !origin;
+  whatIfNote.textContent = origin
+    ? `Applied from version ${origin.from_version} · ${origin.change} Projected ${formatter.format(origin.projected_score)} / 100 (${verdicts[origin.projected_verdict][0]}), `
+      + `actual ${card.score === null ? "no combined score" : `${formatter.format(card.score)} / 100`} (${verdicts[card.verdict][0]}).`
+    : "";
   const preview = card.what_would_make_go.changes[0];
   const advice = preview
     ? `${preview.change} The preview gives ${formatter.format(preview.new_score)} / 100 and ${preview.stability.toLowerCase()} GO.`
     : card.what_would_make_go.next_step;
   byId("what-if").hidden = !advice;
   byId("what-if-text").textContent = advice ?? "";
+  const apply = byId("apply-what-if");
+  apply.hidden = !(preview && idea);
+  apply.onclick = () => startWhatIf({
+    ideaId: idea.idea_id, version: idea.version, runId, changeIndex: 0, change: preview.change,
+  });
+  byId("comparison").hidden = true;
   byId("verdict-card").hidden = false;
   byId("verdict-title").focus();
 }
@@ -321,6 +443,19 @@ async function saveProfile(profile) {
   }
 }
 
+async function awaitRun(runId) {
+  for (let attempt = 0; attempt < 75; attempt += 1) {
+    const run = await request(`/runs/${runId}`, { cache: "no-store" });
+    if (run.status === "completed") {
+      renderCard(run);
+      return;
+    }
+    if (run.status === "failed") throw new Error(run.error);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+  }
+  throw new Error("This run is taking longer than expected. Try running validation again.");
+}
+
 async function runValidation(profile, idea) {
   byId("verdict-badge").hidden = true;
   byId("verdict-card").hidden = true;
@@ -333,16 +468,7 @@ async function runValidation(profile, idea) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(idea ? { ...profile, idea: { idea_id: idea.idea_id, version: idea.version } } : profile),
     });
-    for (let attempt = 0; attempt < 25; attempt += 1) {
-      const run = await request(`/runs/${runId}`, { cache: "no-store" });
-      if (run.status === "completed") {
-        renderCard(run);
-        return;
-      }
-      if (run.status === "failed") throw new Error(run.error);
-      await new Promise((resolve) => setTimeout(resolve, 400));
-    }
-    throw new Error("This run is taking longer than expected. Try running validation again.");
+    await awaitRun(runId);
   } catch (error) {
     byId("empty-state").hidden = false;
     showError(error.message);
@@ -408,6 +534,23 @@ form.addEventListener("submit", async (event) => {
 });
 
 historyMore.addEventListener("click", () => loadHistory(true));
+document.addEventListener("whatif-applied", async ({ detail }) => {
+  byId("verdict-badge").hidden = true;
+  byId("verdict-card").hidden = true;
+  byId("empty-state").hidden = true;
+  showError("");
+  byId("run-status").textContent = "Scoring the new version…";
+  byId("run-status").hidden = false;
+  try {
+    await awaitRun(detail.runId);
+  } catch (error) {
+    byId("empty-state").hidden = false;
+    showError(error.message);
+  } finally {
+    byId("run-status").hidden = true;
+    loadHistory();
+  }
+});
 accountReady.then((account) => {
   if (!account) return;
   historyPanel.hidden = false;

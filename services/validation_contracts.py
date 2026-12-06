@@ -6,10 +6,14 @@ from uuid import UUID
 from pydantic import Field, HttpUrl
 
 from services.verdict.contracts import (
+    Confidence,
     Contract,
+    Dimension,
     Hours,
+    Objection,
     Percent,
     Profile,
+    Stability,
     Verdict,
     VerdictCard,
 )
@@ -42,10 +46,15 @@ class AlternativeReview(Contract):
     note: Annotated[str, Field(min_length=1, max_length=500)]
 
 
-class FeasibilityReview(Contract):
-    skills: Literal["ready", "learning_planned", "missing"]
-    resources: Literal["ready", "missing"]
-    note: Annotated[str, Field(min_length=1, max_length=500)]
+class WhatIfOrigin(Contract):
+    """The proposed change from an earlier verdict that this version was written to test."""
+
+    run_id: UUID
+    from_version: VersionNumber
+    dimension: Dimension
+    change: Annotated[str, Field(max_length=500)]
+    projected_score: Percent
+    projected_verdict: Verdict
 
 
 class IdeaDraft(Contract):
@@ -55,7 +64,7 @@ class IdeaDraft(Contract):
     build_tasks: Annotated[list[BuildTask], Field(max_length=20)] = Field(default_factory=list)
     risk_review: RiskReview | None = None
     alternative_review: AlternativeReview | None = None
-    feasibility_review: FeasibilityReview | None = None
+    whatif: WhatIfOrigin | None = None
 
     @property
     def estimated_hours(self) -> float | None:
@@ -82,7 +91,17 @@ class RunIdea(IdeaVersionRef):
     estimated_hours: Hours | None = None
     risk_review: RiskReview | None = None
     alternative_review: AlternativeReview | None = None
-    feasibility_review: FeasibilityReview | None = None
+    whatif: WhatIfOrigin | None = None
+
+
+class WhatIfApply(IdeaEdit):
+    run_id: UUID
+    change_index: Annotated[int, Field(strict=True, ge=0, le=9)] = 0
+
+
+class WhatIfApplied(Contract):
+    idea: IdeaVersion
+    run_id: UUID
 
 
 class ValidationRequest(Profile):
@@ -96,6 +115,7 @@ class RunAccepted(Contract):
 class RunInputs(RunAccepted):
     profile: Profile
     idea: RunIdea | None = None
+    challenged_run: UUID | None = None
 
 
 class ActiveRun(RunInputs):
@@ -126,6 +146,42 @@ class RunSummary(RunInputs):
 class RunHistory(Contract):
     runs: list[RunSummary]
     next_before: UUID | None = None
+
+
+class ChallengeRequest(Contract):
+    dimension: Dimension
+
+
+class ChallengeOutcome(Contract):
+    objection: Objection | None = None
+    run_id: UUID | None = None
+    message: str
+
+
+class ComparedRun(Contract):
+    run_id: UUID
+    title: str
+    version: VersionNumber
+    profile: Profile
+    verdict: Verdict
+    score: Percent | None
+    confidence: Confidence | None
+    stability: Stability | None
+
+
+class DimensionComparison(Contract):
+    dimension: Dimension
+    left: float | None
+    right: float | None
+    ahead: Literal["left", "right", "tie"] | None
+
+
+class Comparison(Contract):
+    left: ComparedRun
+    right: ComparedRun
+    dimensions: list[DimensionComparison]
+    same_profile: bool
+    summary: str
 
 
 class Readiness(Contract):

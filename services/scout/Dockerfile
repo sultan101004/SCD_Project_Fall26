@@ -10,6 +10,6 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 COPY --from=build /install /usr/local
 COPY services/verdict/contracts.py services/verdict/
 COPY services/evidence_contracts.py services/
-COPY services/scout/main.py services/scout/
+COPY services/scout/*.py services/scout/
 USER 10001:10001
 ENTRYPOINT ["python", "-m", "services.scout.main"]

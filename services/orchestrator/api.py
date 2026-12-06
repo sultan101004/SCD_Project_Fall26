@@ -10,11 +10,21 @@ from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, status
 from pydantic import TypeAdapter
 
 from services.evidence_contracts import SearchQuery
+from services.orchestrator.assist import assist_scores
+from services.orchestrator.challenge import challenge
 from services.orchestrator.demand import score_demand_pain
-from services.orchestrator.feasibility import score_feasibility
+from services.orchestrator.learning import score_learning
+from services.orchestrator.market import (
+    distinct_differentiation,
+    score_competition,
+    score_feasibility,
+)
+from services.orchestrator.risk import score_risk
+from services.scoring_contracts import ModelJudgment, ScoreRequest
 from services.validation_contracts import (
     ActiveRun,
-    AlternativeReview,
+    ChallengeOutcome,
+    ChallengeRequest,
     CompletedRun,
     ExampleIdea,
     FailedRun,
@@ -26,6 +36,9 @@ from services.validation_contracts import (
     TerminalRun,
     ValidationRequest,
     ValidationRun,
+    WhatIfApplied,
+    WhatIfApply,
+    WhatIfOrigin,
 )
 from services.verdict.contracts import (
     Dimension,
@@ -41,36 +54,7 @@ EXAMPLE_PATH = Path(__file__).resolve().parents[2] / "examples" / "worked_exampl
 RunOwner = Annotated[UUID | None, Header()]
 logger = logging.getLogger(__name__)
 EVIDENCE_SCHEMA = TypeAdapter(list[Evidence])
-
-
-def score_competition(review: AlternativeReview | None, source: Evidence | None) -> DimensionScore:
-    score = None
-    citations = []
-    if review is None:
-        reason = "Compare a product that might solve the same problem for your users."
-    elif source is None:
-        reason = "The comparison needs a source from this run’s retrieved evidence."
-    elif review.finding == "distinct":
-        reason = (
-            f"Your comparison identifies {review.product} as serving different users or offering different core features. "
-            "Look for a direct competitor to estimate how crowded the market is."
-        )
-    else:
-        score = 3
-        citations = [source.evidence_id]
-        reason = (
-            f"Your comparison identifies {review.product} as a direct competitor. "
-            "One reviewed product gives a provisional score of 3 out of 5."
-        )
-    return DimensionScore(
-        dimension=Dimension.COMPETITION,
-        score=score,
-        confidence=0,
-        evidence_ids=citations,
-        reason=reason,
-        rubric_version="competition@v1",
-        model="student-review",
-    )
+RUN_SCHEMA = TypeAdapter[ValidationRun](ValidationRun)
 
 
 def original_idea_request(run: ActiveRun, idea: IdeaVersion, evidence: list[Evidence]) -> VerdictRequest:
@@ -89,11 +73,14 @@ def original_idea_request(run: ActiveRun, idea: IdeaVersion, evidence: list[Evid
             rubric_version="alternative-comparison@v1",
             model="student-review",
         )
-    feasibility, build_plan = score_feasibility(idea, run.profile.available_hours)
+    elif alternative is not None and alternative.finding == "distinct" and source is not None:
+        differentiation = distinct_differentiation(alternative.product, alternative.note, source)
     scores = {
         Dimension.DEMAND: score_demand_pain(idea.problem, evidence),
-        Dimension.COMPETITION: score_competition(alternative, source),
-        Dimension.FEASIBILITY: feasibility,
+        Dimension.COMPETITION: score_competition(idea, evidence),
+        Dimension.FEASIBILITY: score_feasibility(idea, run.profile.available_hours, evidence),
+        Dimension.RISK: score_risk(idea, evidence),
+        Dimension.LEARNING: score_learning(idea, run.profile.goal, evidence),
     }
     if differentiation is not None:
         scores[Dimension.DIFFERENTIATION] = differentiation
@@ -121,8 +108,7 @@ def original_idea_request(run: ActiveRun, idea: IdeaVersion, evidence: list[Evid
             duplicate_assessed=source is not None,
         ),
         evidence=evidence,
-        input_evidence=[build_plan] if build_plan is not None else None,
-        rubric_set_version="idea-validation@v3",
+        rubric_set_version="idea-validation@v1",
         scores=[scores[dimension] for dimension in Dimension],
     )
 
@@ -135,6 +121,8 @@ def create_app(
     profile_transport: httpx.AsyncBaseTransport | None = None,
     knowledge_url: str = "http://127.0.0.1:8004",
     knowledge_transport: httpx.AsyncBaseTransport | None = None,
+    scorer_url: str | None = None,
+    scorer_transport: httpx.AsyncBaseTransport | None = None,
 ) -> FastAPI:
     api = FastAPI(title="Validate Orchestrator")
     example = VerdictRequest.model_validate_json(EXAMPLE_PATH.read_bytes())
@@ -171,6 +159,16 @@ def create_app(
             response.raise_for_status()
             return EVIDENCE_SCHEMA.validate_json(response.content)
 
+    async def judge(request: ScoreRequest) -> ModelJudgment | None:
+        if scorer_url is None:
+            return None
+        async with httpx.AsyncClient(
+            base_url=scorer_url, timeout=18, trust_env=False, transport=scorer_transport
+        ) as client:
+            response = await client.post("/score", json=request.model_dump(mode="json"))
+            response.raise_for_status()
+            return ModelJudgment.model_validate_json(response.content)
+
     async def store_run(method: str, path: str, run: ValidationRun, owner: UUID | None) -> None:
         headers = {"X-Run-Owner": str(owner)} if owner is not None else {}
         async with httpx.AsyncClient(
@@ -188,20 +186,7 @@ def create_app(
                         raise ValueError("Run storage returned an unexpected run ID")
                     return
 
-    async def evaluate(run: ActiveRun, version: IdeaVersion | None) -> TerminalRun:
-        if version is None:
-            request = example.model_copy(update={"profile": run.profile, "run_id": str(run.run_id)})
-        else:
-            try:
-                request = original_idea_request(run, version, await search_evidence(version))
-            except (httpx.HTTPError, ValueError) as exc:
-                logger.warning("Evidence search failed for run %s (%s)", run.run_id, type(exc).__name__)
-                return FailedRun(
-                    run_id=run.run_id,
-                    profile=run.profile,
-                    idea=run.idea,
-                    error="The evidence search service could not complete this run.",
-                )
+    async def decide(run: ActiveRun, request: VerdictRequest) -> TerminalRun:
         try:
             async with httpx.AsyncClient(
                 base_url=verdict_url, timeout=5, trust_env=False, transport=transport
@@ -217,9 +202,31 @@ def create_app(
                 run_id=run.run_id,
                 profile=run.profile,
                 idea=run.idea,
+                challenged_run=run.challenged_run,
                 error="The Verdict Engine could not complete this run.",
             )
-        return CompletedRun(run_id=run.run_id, profile=run.profile, idea=run.idea, verdict=card)
+        return CompletedRun(
+            run_id=run.run_id, profile=run.profile, idea=run.idea, challenged_run=run.challenged_run, verdict=card
+        )
+
+    async def evaluate(run: ActiveRun, version: IdeaVersion | None) -> TerminalRun:
+        if version is None:
+            request = example.model_copy(update={"profile": run.profile, "run_id": str(run.run_id)})
+        else:
+            try:
+                evidence = await search_evidence(version)
+                request = original_idea_request(run, version, evidence)
+                if scorer_url is not None:
+                    request = await assist_scores(request, version, evidence, judge)
+            except (httpx.HTTPError, ValueError) as exc:
+                logger.warning("Evidence search failed for run %s (%s)", run.run_id, type(exc).__name__)
+                return FailedRun(
+                    run_id=run.run_id,
+                    profile=run.profile,
+                    idea=run.idea,
+                    error="The evidence search service could not complete this run.",
+                )
+        return await decide(run, request)
 
     async def validate(run: ActiveRun, owner: UUID | None, version: IdeaVersion | None) -> None:
         result = await evaluate(run, version)
@@ -260,30 +267,131 @@ def create_app(
             default_profile=example.profile,
         )
 
+    def run_idea(version: IdeaVersion) -> RunIdea:
+        return RunIdea(
+            idea_id=version.idea_id,
+            version=version.version,
+            title=version.title,
+            estimated_hours=version.estimated_hours,
+            risk_review=version.risk_review,
+            alternative_review=version.alternative_review,
+            whatif=version.whatif,
+        )
+
+    async def launch(
+        profile: Profile, version: IdeaVersion | None, owner: UUID | None, background: BackgroundTasks
+    ) -> RunAccepted:
+        run = ActiveRun(
+            run_id=uuid4(), profile=profile, idea=run_idea(version) if version is not None else None
+        )
+        try:
+            await store_run("POST", "/runs", run, owner)
+        except (httpx.HTTPError, ValueError) as exc:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Could not start a validation run.") from exc
+        background.add_task(validate, run, owner, version)
+        return RunAccepted(run_id=run.run_id)
+
     @api.post("/validate", status_code=status.HTTP_202_ACCEPTED)
     async def start_run(
         submission: ValidationRequest, background: BackgroundTasks, x_run_owner: RunOwner = None
     ) -> RunAccepted:
         version = await load_idea(submission.idea, x_run_owner) if submission.idea is not None else None
-        idea = None
-        if version is not None:
-            idea = RunIdea(
-                idea_id=version.idea_id,
-                version=version.version,
-                title=version.title,
-                estimated_hours=version.estimated_hours,
-                risk_review=version.risk_review,
-                alternative_review=version.alternative_review,
-                feasibility_review=version.feasibility_review,
-            )
         profile = Profile(goal=submission.goal, available_hours=submission.available_hours)
-        run = ActiveRun(run_id=uuid4(), profile=profile, idea=idea)
+        return await launch(profile, version, x_run_owner, background)
+
+    async def load_run(run_id: UUID, owner: UUID) -> ValidationRun:
         try:
-            await store_run("POST", "/runs", run, x_run_owner)
+            async with httpx.AsyncClient(
+                base_url=profile_url, timeout=2, trust_env=False, transport=profile_transport
+            ) as client:
+                response = await client.get(f"/runs/{run_id}", headers={"X-Run-Owner": str(owner)})
+                response.raise_for_status()
+                return RUN_SCHEMA.validate_json(response.content)
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code == 404:
+                raise HTTPException(status.HTTP_404_NOT_FOUND, "Validation run was not found.") from exc
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Could not load this run.") from exc
+        except (httpx.RequestError, ValueError) as exc:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Could not load this run.") from exc
+
+    @api.post("/ideas/{idea_id}/whatif", status_code=status.HTTP_201_CREATED)
+    async def apply_whatif(
+        idea_id: UUID, body: WhatIfApply, background: BackgroundTasks, x_run_owner: RunOwner = None
+    ) -> WhatIfApplied:
+        if x_run_owner is None:
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sign in to apply a change.")
+        saved = await load_run(body.run_id, x_run_owner)
+        if not isinstance(saved, CompletedRun) or saved.idea is None or (
+            saved.idea.idea_id, saved.idea.version
+        ) != (idea_id, body.expected_version):
+            raise HTTPException(
+                status.HTTP_409_CONFLICT, "Apply a change from a completed run of the version you are editing."
+            )
+        changes = saved.verdict.what_would_make_go.changes
+        if body.change_index >= len(changes):
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "That proposed change does not exist.")
+        change = changes[body.change_index]
+        current = await load_idea(IdeaVersionRef(idea_id=idea_id, version=body.expected_version), x_run_owner)
+        scope = ("title", "problem", "target_users", "build_tasks", "risk_review", "alternative_review")
+        if all(getattr(current, field) == getattr(body, field) for field in scope):
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT, "Change the idea so it addresses the proposal, then apply it."
+            )
+        origin = WhatIfOrigin(
+            run_id=body.run_id, from_version=body.expected_version, dimension=change.dimension, change=change.change,
+            projected_score=change.new_score, projected_verdict=change.new_verdict,
+        )
+        edit = body.model_dump(mode="json", exclude={"run_id", "change_index", "whatif"})
+        try:
+            async with httpx.AsyncClient(
+                base_url=profile_url, timeout=2, trust_env=False, transport=profile_transport
+            ) as client:
+                response = await client.post(
+                    f"/ideas/{idea_id}/versions",
+                    json=edit | {"whatif": origin.model_dump(mode="json")},
+                    headers={"X-Run-Owner": str(x_run_owner)},
+                )
+                response.raise_for_status()
+                version = IdeaVersion.model_validate_json(response.content)
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code in (404, 409):
+                raise HTTPException(exc.response.status_code, "Reload the latest version before editing.") from exc
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Could not save the new version.") from exc
+        except (httpx.RequestError, ValueError) as exc:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Could not save the new version.") from exc
+        started = await launch(saved.profile, version, x_run_owner, background)
+        return WhatIfApplied(idea=version, run_id=started.run_id)
+
+    @api.post("/runs/{run_id}/challenge")
+    async def challenge_run(run_id: UUID, body: ChallengeRequest, x_run_owner: RunOwner = None) -> ChallengeOutcome:
+        if x_run_owner is None:
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sign in to challenge a score.")
+        saved = await load_run(run_id, x_run_owner)
+        if not isinstance(saved, CompletedRun) or saved.idea is None:
+            raise HTTPException(status.HTTP_409_CONFLICT, "Only a completed run of your own idea can be challenged.")
+
+        version = await load_idea(saved.idea, x_run_owner)
+        card = saved.verdict
+        objection = challenge(body.dimension, version, saved.profile, card.scores, card.evidence, card.challenges)
+        if objection is None:
+            return ChallengeOutcome(message="There was nothing new to challenge for this score. It stands.")
+        if not objection.supported:
+            return ChallengeOutcome(objection=objection, message=objection.critic_note or "The score stands.")
+
+        rerun = ActiveRun(run_id=uuid4(), profile=saved.profile, idea=saved.idea, challenged_run=saved.run_id)
+        request = original_idea_request(rerun, version, card.evidence).model_copy(update={
+            "scores": card.scores, "objections": [*card.challenges, objection],
+        })
+        try:
+            await store_run("POST", "/runs", rerun, x_run_owner)
+            result = await decide(rerun, request)
+            await store_run("PUT", f"/runs/{rerun.run_id}", result, x_run_owner)
         except (httpx.HTTPError, ValueError) as exc:
-            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Could not start a validation run.") from exc
-        background.add_task(validate, run, x_run_owner, version)
-        return RunAccepted(run_id=run.run_id)
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Could not save the challenge result.") from exc
+        return ChallengeOutcome(
+            objection=objection, run_id=rerun.run_id,
+            message="The critic accepted the objection. The re-scored verdict is saved as a new run.",
+        )
 
     return api
 
@@ -292,4 +400,5 @@ app = create_app(
     os.environ.get("VERDICT_URL", "http://127.0.0.1:8002"),
     profile_url=os.environ.get("PROFILE_URL", "http://127.0.0.1:8003"),
     knowledge_url=os.environ.get("KNOWLEDGE_URL", "http://127.0.0.1:8004"),
+    scorer_url=os.environ.get("SCORER_URL") or None,
 )
