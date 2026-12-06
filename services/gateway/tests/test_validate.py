@@ -212,7 +212,7 @@ def test_original_validation_still_requires_completed_checks(second_platform: bo
             assert card["gates"]["feasibility"] == "not_checked"
             if second_platform:
                 assert card["reason"] == "A build effort estimate is missing."
-            assert all(score["score"] is None for score in card["scores"])
+            assert scored_dimensions(card) == {"learning"}
             assert [item["title"] for item in card["evidence"]] == [
                 f"Test lab scheduling discussion {item}" for item in range(1, 4)
             ]
@@ -389,7 +389,7 @@ def test_alternative_review_requires_retrieved_evidence_and_applies_the_duplicat
             missing = (await client.get(await run_idea(1))).json()["verdict"]
             assert missing["verdict"] == "INSUFFICIENT_EVIDENCE"
             assert missing["gates"]["duplicate"] == "not_checked"
-            assert scored_dimensions(missing) == {"risk"}
+            assert scored_dimensions(missing) == {"risk", "learning"}
             assert missing["independent_sources"] == 3
 
             cited = overlap | {"source_url": "https://example.com/1"}
@@ -421,7 +421,7 @@ def test_alternative_review_requires_retrieved_evidence_and_applies_the_duplicat
             })).json()["version"] == 4
             distinct_card = (await client.get(await run_idea(4))).json()["verdict"]
             assert distinct_card["gates"]["duplicate"] == "pass"
-            assert scored_dimensions(distinct_card) == {"risk"}
+            assert scored_dimensions(distinct_card) == {"risk", "learning"}
             assert (await client.get(blocked_path)).json() == blocked
 
     asyncio.run(exercise())
