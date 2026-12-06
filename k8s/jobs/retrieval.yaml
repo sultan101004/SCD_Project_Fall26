@@ -1,0 +1,58 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: retrieval
+spec:
+  activeDeadlineSeconds: 120
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels:
+        app: scout
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: scout
+        image: idea-validator-scout:dev
+        imagePullPolicy: IfNotPresent
+        command:
+        - python
+        - -m
+        - eval.retrieval.evaluate
+        args:
+        - --knowledge-url
+        - http://knowledge:8000
+        - --output
+        - /tmp/retrieval.json
+        env:
+        - name: TOOL_URL
+          value: http://tools:8000
+        - name: KNOWLEDGE_URL
+          value: http://knowledge:8000
+        resources:
+          requests:
+            cpu: 25m
+            memory: 48Mi
+          limits:
+            cpu: 350m
+            memory: 192Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - name: tmp
+          mountPath: /tmp
+      volumes:
+      - name: tmp
+        emptyDir: {}

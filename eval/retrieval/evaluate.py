@@ -34,14 +34,15 @@ def main() -> None:
     parser.add_argument("--knowledge-url", default="http://127.0.0.1:8004")
     parser.add_argument("--queries", type=Path, default=HERE / "queries.jsonl")
     parser.add_argument("--baseline", type=Path, default=HERE / "baseline.json")
+    parser.add_argument("--output", type=Path, default=RESULTS)
     parser.add_argument("--write-baseline", action="store_true")
     options = parser.parse_args()
 
     queries: list[Query] = load_queries(options.queries)
     with httpx.Client(base_url=options.knowledge_url, timeout=10, trust_env=False) as client:
         report = evaluate(queries, http_search(client))
-    RESULTS.parent.mkdir(parents=True, exist_ok=True)
-    RESULTS.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    options.output.parent.mkdir(parents=True, exist_ok=True)
+    options.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     summary = {key: value for key, value in report.items() if key != "per_query"}
     print(json.dumps(summary, indent=2))
 

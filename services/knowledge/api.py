@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 from pydantic import Field
 
 from services.evidence_contracts import CollectionReport, EvidenceCard, SearchQuery
+from services.niche_contracts import TopicMatches, TopicMatchesQuery
 from services.validation_contracts import Readiness
 from services.verdict.contracts import Evidence
 
@@ -51,6 +52,10 @@ def create_app(repository: EvidenceRepository) -> FastAPI:
     @api.post("/search")
     def search(query: SearchQuery) -> list[Evidence]:
         return list(repository.search(query))
+
+    @api.post("/topic-matches")
+    def topic_matches(query: TopicMatchesQuery) -> TopicMatches:
+        return repository.topic_matches(query)
 
     return api
 

@@ -3,6 +3,14 @@
 !examples/worked_example.json
 !config/
 !config/verdict.json
+!data/
+!data/cards-snapshot.jsonl
+!eval/
+!eval/__init__.py
+!eval/retrieval/
+!eval/retrieval/*.py
+!eval/retrieval/baseline.json
+!eval/retrieval/queries.jsonl
 !services/
 !services/requirements-client.txt
 !services/requirements-auth.txt
@@ -10,6 +18,8 @@
 !services/validation_contracts.py
 !services/auth_contracts.py
 !services/evidence_contracts.py
+!services/niche_contracts.py
+!services/discover_contracts.py
 !services/scoring_contracts.py
 !services/gateway/
 !services/gateway/*.py
@@ -20,6 +30,12 @@
 !services/knowledge/
 !services/knowledge/*.py
 !services/knowledge/schema.sql
+!services/niches/
+!services/niches/*.py
+!services/ideation/
+!services/ideation/*.py
+!services/critic/
+!services/critic/*.py
 !services/profiles/
 !services/profiles/*.py
 !services/profiles/requirements.txt

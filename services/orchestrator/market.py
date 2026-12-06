@@ -59,7 +59,9 @@ def score_competition(idea: IdeaVersion, evidence: list[Evidence]) -> DimensionS
     )
 
 
-def score_feasibility(idea: IdeaVersion, available_hours: Hours, evidence: list[Evidence]) -> DimensionScore:
+def score_feasibility(
+    idea: IdeaVersion, available_hours: Hours, evidence: list[Evidence], *, provisional_estimate: bool = False
+) -> DimensionScore:
     estimate = idea.estimated_hours
     if estimate is None or not evidence:
         return DimensionScore(
@@ -74,6 +76,7 @@ def score_feasibility(idea: IdeaVersion, available_hours: Hours, evidence: list[
     cited = distinct_by_source(comparable or evidence)[:3]
     margin = available_hours - estimate
     detail = f"{margin:g} spare hours" if margin >= 0 else f"{-margin:g} hours short"
+    provenance = "The estimate is provisional." if provisional_estimate else "The estimate is your own."
     return DimensionScore(
         dimension=Dimension.FEASIBILITY,
         score=score,
@@ -82,7 +85,7 @@ def score_feasibility(idea: IdeaVersion, available_hours: Hours, evidence: list[
         evidence_ids=[item.evidence_id for item in cited],
         reason=(
             f"The plan uses {share:.0%} of {available_hours:g} available hours ({detail}). "
-            "The estimate is your own. The cited projects are comparable public work."
+            f"{provenance} The cited projects are comparable public work."
         ),
         rubric_version=FEASIBILITY_RUBRIC,
         model="rules-based",

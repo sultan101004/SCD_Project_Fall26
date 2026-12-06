@@ -84,7 +84,7 @@ docker compose run --rm -v "$PWD/data:/data" scout --depth 3 --snapshot /data/ca
 docker compose run --rm -v "$PWD/data:/data" scout --from-snapshot /data/cards.jsonl   # offline reload
 ```
 
-`--depth 1-5` sets how many pages to read for each of the 25 GitHub topics and 25 Hacker News search themes. The Hacker News search comes from the official [HN Search API](https://hn.algolia.com/api). Stories seen in a feed and in a search are saved once. Depth 3 takes about 15 minutes because GitHub allows ten searches a minute without a token. A 1,600-card sample (800 Hacker News, 800 GitHub) is committed in `data/`. A depth 3 run collected 13,625 cards. The snapshot is a sorted JSON Lines file, so a lost database or an unreachable site does not stop the project.
+`--depth 1-5` sets how many pages to read for each of the 25 GitHub topics and 25 Hacker News search themes. The Hacker News search comes from the official [HN Search API](https://hn.algolia.com/api). Stories seen in a feed and in a search are saved once. Depth 3 takes about 15 minutes because GitHub allows ten searches a minute without a token. The committed sample has 1,606 cards from Hacker News, GitHub, and Product Hunt. It can be reloaded offline. [Snapshot provenance](data/README.md)
 
 ## Measure retrieval quality
 
@@ -96,6 +96,41 @@ python -m eval.retrieval.evaluate --knowledge-url http://127.0.0.1:8004
 ```
 
 It writes `eval/results/retrieval.json` and exits with status 1 if recall@5, hit rate@5 or MRR falls more than 0.02 below [baseline.json](eval/retrieval/baseline.json). Current full-text search: recall@5 0.61, hit rate@5 1.00, MRR 0.76. Labels were drafted by matching intent terms in the snapshot, so a teammate should review them. Run with `--write-baseline` after an intended change.
+
+## Explore niches for Discover
+
+After starting Compose, load the committed cards and ask the gateway for a niche report.
+
+```sh
+docker compose run --rm -v "$PWD/data:/data:ro" scout --from-snapshot /data/cards-snapshot.jsonl
+curl -fsS http://127.0.0.1:8080/niches \
+  -H 'Content-Type: application/json' \
+  -d '{"niche":"note-taking"}' | python3 -m json.tool
+```
+
+Send `{}` to explore all six starter niches. The analyst (M7) uses phrases to find matching cards in PostgreSQL and counts distinct projects or independent posts in each of the last 12 complete UTC months. The trend compares the last three complete months with the preceding three. It needs at least six matches across those months, and a change of at least three matches and 25% to call it rising or falling. If a topic exceeds the 250-card read limit, the report flags the partial counts and withholds the trend.
+
+Try opening a link in `gap_signals`. It may point to an Ask HN request for a tool or a Hacker News post describing a firsthand problem. A launch post can describe both the problem and an existing solution. Read the post and explain in one sentence what the person needed. Counts describe activity in the collected cards and depend on what was collected.
+
+## Propose a project from the evidence
+
+With the snapshot loaded, open [the app](http://127.0.0.1:8080). Set the goal to **Portfolio**, enter **30** available hours, and choose **Find ideas**. Leave the niche set to **Any niche** for a ranked list. Open **Evidence and comparison** to see why a proposal survived. If you're signed in, choose **Open draft** to review its title, problem, audience, and build tasks in the idea editor. **Save idea** creates a version in your own library.
+
+**Run progress** shows each stage as it starts. Expand it again after the results arrive to see which steps ran. The browser uses a server-sent event stream from `POST /discover/events`. The same run returns its ranked list on that connection. Progress is available on the current page.
+
+The same request works against the API.
+
+```sh
+curl -fsS http://127.0.0.1:8080/discover \
+  -H 'Content-Type: application/json' \
+  -d '{"profile":{"goal":"portfolio","available_hours":30}}' | python3 -m json.tool
+```
+
+Each candidate includes a linked problem excerpt, a build estimate, and a short demo. Try changing `available_hours` to `10` and see which projects still fit. You can narrow the request by adding `"niche":"2d-game-tools"`. The committed snapshot can return no supported ideas for that niche. The generator (M8) uses three starter plans and requires the source excerpt to match the problem behind a plan. Estimates are starting assumptions for the student to revise.
+
+Look at the candidate's `overlap_review` to see its closest cited comparison. The skeptic looks for a possible duplicate in the niche's retrieved cards. The critic (M12) checks the description and shows a quote for each confirmed feature. A candidate goes to `rejected` only when a single comparison card confirms every feature required by its demo. Partial matches stay in `candidates`. The checks use phrase rules and the retrieved descriptions, so an unconfirmed feature can still exist in the tool.
+
+Open each survivor's `verdict_preview` to see its verdict and first required follow-up. Discover uses Validate's evidence search and rules-based scoring, then calls the same Verdict Engine. Previews leave the legal and safety review and the student's comparison pending. They use temporary identifiers and skip run history. Discover ranks GO, PIVOT, INSUFFICIENT EVIDENCE, and NO-GO in that order, then uses any combined score and the number of passed checks. Ties keep the proposal order.
 
 ## Estimate build effort
 
@@ -214,7 +249,7 @@ python -m uvicorn services.knowledge.api:app --port 8004
 python -m uvicorn services.gateway.api:app --port 8080
 ```
 
-To collect posts and repositories outside Docker, also start `python -m uvicorn services.tools.api:app --port 8005` and run `python -m services.scout.main`.
+To collect posts and repositories outside Docker, also start `python -m uvicorn services.tools.api:app --port 8005` and run `python -m services.scout.main`. To enable Discover, start `python -m uvicorn services.niches.api:app --port 8006`, `python -m uvicorn services.ideation.api:app --port 8007`, and `python -m uvicorn services.critic.api:app --port 8008`.
 
 ## Service contract
 
@@ -227,6 +262,8 @@ To collect posts and repositories outside Docker, also start `python -m uvicorn 
 The rules live in [config/verdict.json](config/verdict.json). To use a different rules file, set `VERDICT_CONFIG_PATH` before starting the service. Update the version fields when changing rules or profile weights.
 
 ## Kubernetes
+
+See [cluster and Jenkins setup](docs/ci-cd.md) for the full app, collection jobs, and the test-cluster procedure. The commands below run the Verdict Engine by itself.
 
 Render the M11 manifests with `kubectl kustomize k8s/verdict`. To run on a local Minikube cluster, load the Docker image built above and deploy to the `idea-validator` namespace.
 
@@ -244,6 +281,6 @@ Kustomize generates the rules ConfigMap from the same JSON as the local service.
 1. Add hybrid retrieval with reranking, then train the fine-tuned scorer and compare it with the base and hosted models.
 2. Wire up approvals and live traces.
 3. Build the Discover workflow, then evaluate retrieval, train and compare scoring models, and calibrate the verdict rules against human labels.
-4. Add the required pull request checks and Jenkins pipeline as the services land. Complete Kubernetes integration, AgenticOps evaluation, and the submission evidence.
+4. Finish AgenticOps replay, budget controls, and the submission evidence. See the [submission status](docs/submission-status.md).
 
 See the [AI usage log](docs/ai-usage.md) for the initial implementation record.

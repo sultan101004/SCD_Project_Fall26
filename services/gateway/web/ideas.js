@@ -1,4 +1,4 @@
-import { byId, element, request } from "./dom.js";
+import { byId, element, externalLink, request } from "./dom.js";
 
 const panel = byId("ideas-panel");
 const picker = byId("idea-picker");
@@ -166,22 +166,22 @@ choice.addEventListener("change", async () => {
 });
 versionChoice.addEventListener("change", () => renderIdea(selectedIdea()));
 
-function openEditor(version, whatIf = null) {
+function openEditor(version, { whatIf = null, draft = version, evidence = null } = {}) {
   editing = version;
   pendingWhatIf = whatIf;
-  form.elements.title.value = version?.title ?? "";
-  form.elements.problem.value = version?.problem ?? "";
-  form.elements.target_users.value = version?.target_users ?? "";
+  form.elements.title.value = draft?.title ?? "";
+  form.elements.problem.value = draft?.problem ?? "";
+  form.elements.target_users.value = draft?.target_users ?? "";
   taskList.replaceChildren();
-  for (const task of version?.build_tasks ?? []) appendTask(task);
+  for (const task of draft?.build_tasks ?? []) appendTask(task);
   updateEstimate();
-  riskStatus.value = version?.risk_review?.status ?? "";
-  riskNote.value = version?.risk_review?.note ?? "";
+  riskStatus.value = draft?.risk_review?.status ?? "";
+  riskNote.value = draft?.risk_review?.note ?? "";
   updateRiskNote();
-  alternativeFinding.value = version?.alternative_review?.finding ?? "";
-  alternativeProduct.value = version?.alternative_review?.product ?? "";
-  alternativeSource.value = version?.alternative_review?.source_url ?? "";
-  alternativeNote.value = version?.alternative_review?.note ?? "";
+  alternativeFinding.value = draft?.alternative_review?.finding ?? "";
+  alternativeProduct.value = draft?.alternative_review?.product ?? "";
+  alternativeSource.value = draft?.alternative_review?.source_url ?? "";
+  alternativeNote.value = draft?.alternative_review?.note ?? "";
   updateAlternativeFields();
   byId("idea-dialog-title").textContent = version ? `Edit version ${version.version}` : "New idea";
   byId("save-idea").textContent = whatIf ? "Save and validate new version" : version ? "Save new version" : "Save idea";
@@ -189,8 +189,18 @@ function openEditor(version, whatIf = null) {
   byId("whatif-brief").textContent = whatIf
     ? `Proposed change: ${whatIf.change} Edit the idea so it does this, then save. The engine will score the new version.`
     : "";
+  const discovery = byId("discovery-brief");
+  discovery.hidden = !evidence;
+  discovery.replaceChildren();
+  if (evidence) {
+    discovery.append("Review the problem and build estimate before saving. Source: ", externalLink(evidence));
+  }
   showMessage("idea-form-error", "");
   dialog.showModal();
+}
+
+export function openDiscoveredIdea(candidate) {
+  openEditor(null, { draft: candidate.draft, evidence: candidate.evidence.evidence });
 }
 
 export async function startWhatIf(context) {
@@ -201,7 +211,7 @@ export async function startWhatIf(context) {
     if (latest[0].version !== context.version) {
       throw new Error("A newer version exists. Run validation on the latest version before applying a change.");
     }
-    openEditor(latest[0], context);
+    openEditor(latest[0], { whatIf: context });
   } catch (error) {
     showMessage("idea-picker-message", error.message);
   }

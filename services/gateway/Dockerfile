@@ -10,7 +10,8 @@ WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 COPY --from=build /install /usr/local
 COPY services/verdict/contracts.py services/verdict/
-COPY services/validation_contracts.py services/
+COPY services/validation_contracts.py services/evidence_contracts.py services/niche_contracts.py services/
+COPY services/discover_contracts.py services/
 COPY services/auth_contracts.py services/
 COPY services/gateway/ services/gateway/
 USER 10001:10001

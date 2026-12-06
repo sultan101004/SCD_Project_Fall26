@@ -7,6 +7,14 @@ export function element(tag, text, className) {
   return node;
 }
 
+export function externalLink({ title, url }) {
+  const link = element("a", title);
+  link.href = url;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  return link;
+}
+
 export async function request(path, options) {
   const response = await fetch(path, { signal: AbortSignal.timeout(6000), ...options });
   if (!response.ok) {

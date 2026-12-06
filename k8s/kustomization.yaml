@@ -1,0 +1,14 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: idea-validator
+resources:
+  - verdict
+  - workloads.yaml
+  - storage.yaml
+  - network.yaml
+  - edge.yaml
+  - jobs/scout.yaml
+images:
+  - name: idea-verdict
+    newName: idea-validator-verdict
+    newTag: dev

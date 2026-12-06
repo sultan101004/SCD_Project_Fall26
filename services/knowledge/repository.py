@@ -4,8 +4,10 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from services.evidence_contracts import CollectionReport, EvidenceCard, SearchQuery
+from services.niche_contracts import TopicMatches, TopicMatchesQuery
 
 SCHEMA = Path(__file__).with_name("schema.sql")
+TOPIC_CARD_LIMIT = 250
 
 SEARCH_SQL = """
 WITH tokens AS (
@@ -43,6 +45,24 @@ WITH tokens AS (
 SELECT payload
 FROM by_platform
 ORDER BY source_order, rank DESC, published_at DESC, card_id
+LIMIT %s
+"""
+
+TOPIC_MATCHES_SQL = """
+WITH phrases AS (
+    SELECT phraseto_tsquery('english', phrase) AS query
+    FROM unnest(%s::text[]) AS topics(phrase)
+), topic AS (
+    SELECT string_agg('(' || query::text || ')', ' | ')::tsquery AS query
+    FROM phrases
+    WHERE numnode(query) > 0
+)
+SELECT payload
+FROM evidence_cards CROSS JOIN topic
+WHERE document @@ topic.query
+    AND published_at >= (%s::date::timestamp AT TIME ZONE 'UTC')
+    AND published_at < (%s::date::timestamp AT TIME ZONE 'UTC')
+ORDER BY published_at DESC, card_id
 LIMIT %s
 """
 
@@ -87,3 +107,14 @@ class EvidenceRepository:
         with self.connect() as connection:
             rows = connection.execute(SEARCH_SQL, (search.query, search.limit)).fetchall()
         return [EvidenceCard.model_validate(row[0]) for row in rows]
+
+    def topic_matches(self, query: TopicMatchesQuery) -> TopicMatches:
+        with self.connect() as connection:
+            rows = connection.execute(
+                TOPIC_MATCHES_SQL,
+                (query.phrases, query.start_month, query.until_month, TOPIC_CARD_LIMIT + 1),
+            ).fetchall()
+        return TopicMatches(
+            cards=[EvidenceCard.model_validate(row[0]) for row in rows[:TOPIC_CARD_LIMIT]],
+            truncated=len(rows) > TOPIC_CARD_LIMIT,
+        )

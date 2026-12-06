@@ -39,25 +39,44 @@ jobs:
       - name: Check browser JavaScript syntax
         run: |
           for script in services/gateway/web/*.js; do
-            node --check "$script"
+            node --input-type=module --check < "$script"
           done
       - name: Run Python tests
-        run: python -m pytest -q services
+        run: python -m pytest -q services eval
 
   compose:
     name: Docker Compose smoke test
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    env:
+      NICHES_AS_OF: "2026-12-06"
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
       - name: Build service images
         run: docker compose --profile '*' build
+      - name: Validate Kubernetes manifests
+        run: |
+          kubectl kustomize k8s | docker run --rm -i ghcr.io/yannh/kubeconform:v0.8.0 -strict -summary -kubernetes-version 1.32.0
+          docker run --rm -i ghcr.io/yannh/kubeconform:v0.8.0 -strict -summary -kubernetes-version 1.32.0 < k8s/jobs/retrieval.yaml
       - name: Start the app and its databases
         run: docker compose up --detach --no-build --wait --wait-timeout 120
       - name: Validate the worked example over HTTP
         run: python3 .github/scripts/smoke_validate.py http://127.0.0.1:8080
+      - name: Check retrieval against the stored baseline
+        run: |
+          docker compose run --rm scout --from-snapshot /app/data/cards-snapshot.jsonl
+          docker compose run --rm --entrypoint python scout -m eval.retrieval.evaluate \
+            --knowledge-url http://knowledge:8000 --output /tmp/retrieval.json
+      - name: Check Discover in Chromium
+        run: |
+          python3 -m venv /tmp/idea-browser-test
+          /tmp/idea-browser-test/bin/python -m pip install playwright==1.65.3
+          /tmp/idea-browser-test/bin/python -m playwright install --with-deps chromium
+          /tmp/idea-browser-test/bin/python .github/scripts/smoke_browser.py http://127.0.0.1:8080
+      - name: Scan app images
+        run: scripts/scan-images.sh
       - name: Show service logs on failure
         if: failure()
         run: docker compose logs --no-color --tail=100
@@ -88,11 +107,4 @@ jobs:
         shell: bash
         run: |
           image_prefix="ghcr.io/${GITHUB_REPOSITORY,,}"
-          service_images=$(docker compose --profile '*' config --format json | jq -er '
-            .services | to_entries[] | select(.value.build) | [.key, .value.image] | @tsv
-          ')
-          while IFS=$'\t' read -r service image; do
-            release_image="$image_prefix-$service:$GITHUB_SHA"
-            docker tag "$image" "$release_image"
-            docker push "$release_image"
-          done <<< "$service_images"
+          scripts/release-images.sh "$image_prefix" "$GITHUB_SHA"

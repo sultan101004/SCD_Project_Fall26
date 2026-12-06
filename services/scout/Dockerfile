@@ -11,5 +11,8 @@ COPY --from=build /install /usr/local
 COPY services/verdict/contracts.py services/verdict/
 COPY services/evidence_contracts.py services/
 COPY services/scout/*.py services/scout/
+COPY data/cards-snapshot.jsonl data/
+COPY eval/__init__.py eval/
+COPY eval/retrieval/*.py eval/retrieval/*.json eval/retrieval/*.jsonl eval/retrieval/
 USER 10001:10001
 ENTRYPOINT ["python", "-m", "services.scout.main"]

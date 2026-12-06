@@ -1,0 +1,29 @@
+Minikube scd-test with Calico, after the commit-tagged deployment
+NAME           READY   UP-TO-DATE   AVAILABLE   AGE
+critic         1/1     1            1           40m
+gateway        1/1     1            1           40m
+ideation       1/1     1            1           40m
+knowledge      1/1     1            1           40m
+niches         1/1     1            1           40m
+orchestrator   1/1     1            1           40m
+profiles       1/1     1            1           40m
+scorer         0/0     0            0           40m
+tools          1/1     1            1           40m
+verdict        1/1     1            1           40m
+NAME                  STATUS   VOLUME                                     CAPACITY   ACCESS MODES   STORAGECLASS   VOLUMEATTRIBUTESCLASS   AGE
+data-knowledge-db-0   Bound    pvc-102680c3-3c58-4bed-8944-2b5f8581316b   2Gi        RWO            standard       <unset>                 40m
+data-profile-db-0     Bound    pvc-9d9e562e-c906-44d8-b62e-4e4d59d154f2   2Gi        RWO            standard       <unset>                 40m
+NAME                            CPU(cores)   MEMORY(bytes)
+critic-d7645f5c6-nk6l7          3m           34Mi
+gateway-788dc686ff-2khp2        10m          48Mi
+ideation-84c569d9cc-4ndsr       3m           35Mi
+knowledge-8449b77675-qpqc8      9m           58Mi
+knowledge-db-0                  24m          49Mi
+niches-6f5c4dbbd6-6ck9l         3m           35Mi
+orchestrator-6c8f8c544b-t6khw   23m          46Mi
+profile-db-0                    24m          44Mi
+profiles-6f9cd86555-4tgzw       11m          56Mi
+tools-697685bf49-b6p9h          3m           48Mi
+verdict-787d5f8669-k29vz        4m           38Mi
+NAME      REFERENCE            TARGETS        MINPODS   MAXPODS   REPLICAS   AGE
+gateway   Deployment/gateway   cpu: 40%/75%   1         3         1          40m

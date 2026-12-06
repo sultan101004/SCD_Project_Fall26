@@ -1,5 +1,6 @@
 import asyncio
 import os
+from collections.abc import AsyncIterator
 from pathlib import Path
 from time import monotonic
 from typing import Annotated, TypeVar
@@ -9,7 +10,12 @@ import httpx
 from fastapi import Cookie, FastAPI, HTTPException, Request, Response, status
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import (
+    FileResponse,
+    JSONResponse,
+    PlainTextResponse,
+    StreamingResponse,
+)
 from fastapi.staticfiles import StaticFiles
 from pydantic import TypeAdapter, ValidationError
 
@@ -21,7 +27,15 @@ from services.auth_contracts import (
     Credentials,
     Registration,
 )
+from services.discover_contracts import (
+    DISCOVER_EVENT_TYPE,
+    DiscoverFailed,
+    DiscoverRequest,
+    RankedDiscoverResult,
+    discover_event_frame,
+)
 from services.gateway.compare import compare_runs
+from services.niche_contracts import NicheQuery, NicheReport
 from services.validation_contracts import (
     ChallengeOutcome,
     ChallengeRequest,
@@ -43,6 +57,7 @@ from services.verdict.contracts import Profile
 
 WEB_DIR = Path(__file__).with_name("web")
 DEFAULT_PROFILE_URL = "http://127.0.0.1:8003"
+DEFAULT_NICHES_URL = "http://127.0.0.1:8006"
 ResponseType = TypeVar("ResponseType")
 Upstream = tuple[str, httpx.AsyncBaseTransport | None]
 SessionCookie = Annotated[str | None, Cookie(alias=SESSION_COOKIE)]
@@ -74,11 +89,14 @@ def create_app(
     profile_url: str = DEFAULT_PROFILE_URL,
     profile_transport: httpx.AsyncBaseTransport | None = None,
     secure_cookies: bool = False,
+    niches_url: str = DEFAULT_NICHES_URL,
+    niches_transport: httpx.AsyncBaseTransport | None = None,
 ) -> FastAPI:
     api = FastAPI(title="Idea Validator")
     api.mount("/assets", StaticFiles(directory=WEB_DIR), name="assets")
     orchestrator = (orchestrator_url, transport)
     profiles = (profile_url, profile_transport)
+    niches = (niches_url, niches_transport)
     attempts: dict[str, tuple[float, int]] = {}
 
     async def forward(
@@ -88,11 +106,13 @@ def create_app(
         schema: TypeAdapter[ResponseType],
         body: dict[str, object] | None = None,
         headers: dict[str, str] | None = None,
+        *,
+        timeout: float = 4,
     ) -> ResponseType:
         base_url, upstream_transport = upstream
         try:
             async with httpx.AsyncClient(
-                base_url=base_url, timeout=4, trust_env=False, transport=upstream_transport
+                base_url=base_url, timeout=timeout, trust_env=False, transport=upstream_transport
             ) as client:
                 response = await client.request(method, path, json=body, headers=headers)
                 response.raise_for_status()
@@ -372,6 +392,56 @@ def create_app(
         path = f"/runs?before={before}" if before is not None else "/runs"
         return await forward(profiles, "GET", path, TypeAdapter(RunHistory), headers=headers)
 
+    @api.post("/niches")
+    async def analyze_niches(query: NicheQuery) -> NicheReport:
+        return await forward(niches, "POST", "/niches", TypeAdapter(NicheReport), query.model_dump(mode="json"))
+
+    @api.post("/discover")
+    async def discover(request: DiscoverRequest) -> RankedDiscoverResult:
+        return await forward(
+            orchestrator, "POST", "/discover", TypeAdapter(RankedDiscoverResult), request.model_dump(mode="json"),
+            timeout=20,
+        )
+
+    @api.post("/discover/events", response_class=StreamingResponse)
+    async def stream_discovery(request: DiscoverRequest) -> StreamingResponse:
+        async def frames() -> AsyncIterator[str | bytes]:
+            try:
+                async with httpx.AsyncClient(
+                    base_url=orchestrator_url, timeout=20, trust_env=False, transport=transport,
+                ) as client, client.stream(
+                    "POST", "/discover/events", json=request.model_dump(mode="json"),
+                    headers={"Accept": DISCOVER_EVENT_TYPE},
+                ) as response:
+                    response.raise_for_status()
+                    if response.headers.get("content-type", "").split(";", 1)[0] != DISCOVER_EVENT_TYPE:
+                        yield discover_event_frame(DiscoverFailed())
+                        return
+                    async for chunk in response.aiter_bytes():
+                        yield chunk
+            except httpx.HTTPError:
+                yield discover_event_frame(DiscoverFailed())
+
+        return StreamingResponse(
+            frames(), media_type=DISCOVER_EVENT_TYPE,
+            headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+        )
+
+    @api.get("/operations", include_in_schema=False)
+    async def operations() -> FileResponse:
+        return FileResponse(WEB_DIR / "operations.html")
+
+    @api.get("/metrics", response_class=PlainTextResponse)
+    async def metrics() -> PlainTextResponse:
+        try:
+            async with httpx.AsyncClient(
+                base_url=orchestrator_url, timeout=4, trust_env=False, transport=transport,
+            ) as client:
+                response = await client.get("/metrics")
+                return PlainTextResponse(response.raise_for_status().text, headers={"Cache-Control": "no-store"})
+        except httpx.HTTPError as exc:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Workflow metrics are unavailable.") from exc
+
     return api
 
 
@@ -379,4 +449,5 @@ app = create_app(
     os.environ.get("ORCHESTRATOR_URL", "http://127.0.0.1:8001"),
     profile_url=os.environ.get("PROFILE_URL", DEFAULT_PROFILE_URL),
     secure_cookies=os.environ.get("AUTH_COOKIE_SECURE") == "1",
+    niches_url=os.environ.get("NICHES_URL", DEFAULT_NICHES_URL),
 )

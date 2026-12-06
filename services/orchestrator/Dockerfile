@@ -11,6 +11,7 @@ COPY --from=build /install /usr/local
 COPY examples/worked_example.json examples/
 COPY services/verdict/contracts.py services/verdict/
 COPY services/validation_contracts.py services/evidence_contracts.py services/scoring_contracts.py services/
+COPY services/niche_contracts.py services/discover_contracts.py services/
 COPY services/orchestrator/*.py services/orchestrator/
 USER 10001:10001
 EXPOSE 8000
