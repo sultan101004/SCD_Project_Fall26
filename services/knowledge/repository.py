@@ -2,12 +2,15 @@ from pathlib import Path
 
 import psycopg
 from psycopg.types.json import Jsonb
+from pydantic import TypeAdapter
 
+from services.cache import ResultCache, cache_key
 from services.evidence_contracts import CollectionReport, EvidenceCard, SearchQuery
 from services.niche_contracts import TopicMatches, TopicMatchesQuery
 
 SCHEMA = Path(__file__).with_name("schema.sql")
 TOPIC_CARD_LIMIT = 250
+CARDS = TypeAdapter(list[EvidenceCard])
 
 SEARCH_SQL = """
 WITH tokens AS (
@@ -68,8 +71,9 @@ LIMIT %s
 
 
 class EvidenceRepository:
-    def __init__(self, database_url: str) -> None:
+    def __init__(self, database_url: str, cache: ResultCache | None = None) -> None:
         self.database_url = database_url
+        self.cache = cache
 
     def connect(self) -> psycopg.Connection[tuple[object, ...]]:
         return psycopg.connect(self.database_url, connect_timeout=2, options="-c statement_timeout=3000")
@@ -98,15 +102,27 @@ class EvidenceRepository:
                     for card in sorted(unique.values(), key=lambda item: item.card_id)
                 ],
             )
+            connection.execute("UPDATE evidence_search_revision SET revision = gen_random_uuid()")
             row = connection.execute("SELECT count(*) FROM evidence_cards").fetchone()
             if row is None or not isinstance(row[0], int):
                 raise RuntimeError("Could not count evidence cards.")
             return CollectionReport(saved=len(unique), total=row[0])
 
-    def search(self, search: SearchQuery) -> list[EvidenceCard]:
+    def search(self, search: SearchQuery) -> tuple[list[EvidenceCard], str]:
         with self.connect() as connection:
+            key = None
+            if self.cache is not None:
+                row = connection.execute("SELECT revision FROM evidence_search_revision").fetchone()
+                if row is not None:
+                    key = cache_key(f"retrieval:v1:{row[0]}", search.model_dump_json().encode())
+                    cached = self.cache.read(key, CARDS)
+                    if cached is not None:
+                        return cached, "hit"
             rows = connection.execute(SEARCH_SQL, (search.query, search.limit)).fetchall()
-        return [EvidenceCard.model_validate(row[0]) for row in rows]
+        cards = [EvidenceCard.model_validate(row[0]) for row in rows]
+        if self.cache is not None and key is not None:
+            self.cache.write(key, CARDS.dump_json(cards))
+        return cards, "miss" if key is not None else "bypass"
 
     def topic_matches(self, query: TopicMatchesQuery) -> TopicMatches:
         with self.connect() as connection:

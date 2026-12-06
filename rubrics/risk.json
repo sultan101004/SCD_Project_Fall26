@@ -1,0 +1,36 @@
+{
+  "dimension": "risk",
+  "version": "v1",
+  "levels": [
+    {
+      "score": 0,
+      "anchor": "Evidence confirms a blocker with no workable mitigation.",
+      "example": "A core dependency prohibits the proposed use and the team cannot replace it."
+    },
+    {
+      "score": 1,
+      "anchor": "A serious legal, safety, privacy or platform issue remains unresolved.",
+      "example": "The design requires personal records that the team has no way to obtain or protect."
+    },
+    {
+      "score": 2,
+      "anchor": "Multiple material concerns need substantial changes.",
+      "example": "The plan combines sensitive data collection with an unstable unofficial API."
+    },
+    {
+      "score": 3,
+      "anchor": "A material concern has a plausible mitigation still to verify.",
+      "example": "A supported API can replace a scraper, but the team has yet to test quota and access."
+    },
+    {
+      "score": 4,
+      "anchor": "Remaining concerns are limited and have concrete mitigations.",
+      "example": "A public API has a rate limit, and a cited local cache and backoff handle it."
+    },
+    {
+      "score": 5,
+      "anchor": "The reviewed scope uses permitted data and well-controlled dependencies.",
+      "example": "The plan uses licensed public data, stores no personal records, and works offline."
+    }
+  ]
+}

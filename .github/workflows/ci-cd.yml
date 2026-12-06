@@ -42,7 +42,7 @@ jobs:
             node --input-type=module --check < "$script"
           done
       - name: Run Python tests
-        run: python -m pytest -q services eval
+        run: python -m pytest -q services eval training/tests
 
   compose:
     name: Docker Compose smoke test
@@ -69,6 +69,8 @@ jobs:
           docker compose run --rm scout --from-snapshot /app/data/cards-snapshot.jsonl
           docker compose run --rm --entrypoint python scout -m eval.retrieval.evaluate \
             --knowledge-url http://knowledge:8000 --output /tmp/retrieval.json
+      - name: Verify Redis cache behavior
+        run: docker compose exec -T orchestrator python - < .github/scripts/smoke_cache.py
       - name: Check Discover in Chromium
         run: |
           python3 -m venv /tmp/idea-browser-test

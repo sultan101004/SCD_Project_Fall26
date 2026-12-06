@@ -8,6 +8,21 @@ resources:
   - network.yaml
   - edge.yaml
   - jobs/scout.yaml
+  - redis.yaml
+patches:
+  - patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: verdict
+      spec:
+        template:
+          spec:
+            containers:
+              - name: verdict
+                env:
+                  - name: REDIS_URL
+                    value: redis://redis:6379/0
 images:
   - name: idea-verdict
     newName: idea-validator-verdict

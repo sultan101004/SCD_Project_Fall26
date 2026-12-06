@@ -76,6 +76,9 @@ def test_same_example_returns_different_verdicts_for_different_profiles() -> Non
             assert no_go["verdict"]["verdict"] == "NO-GO"
             assert no_go["verdict"]["gates"]["feasibility"] == "fail"
             assert "30 hours" in no_go["verdict"]["reason"]
+            assert go["verdict_input"]["run_id"] == go["run_id"]
+            assert go["verdict_input"]["profile"]["available_hours"] == 120
+            assert no_go["verdict_input"]["profile"]["available_hours"] == 60
 
             assert (await client.get(f"/runs/{uuid4()}")).status_code == 404
             assert (await client.post("/validate", json=profile | {"available_hours": -1})).status_code == 422

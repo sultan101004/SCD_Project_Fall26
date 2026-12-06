@@ -1,0 +1,36 @@
+{
+  "dimension": "feasibility",
+  "version": "v1",
+  "levels": [
+    {
+      "score": 0,
+      "anchor": "A required dependency or resource makes the current build impossible.",
+      "example": "The cited API is unavailable to the team and every core task depends on it."
+    },
+    {
+      "score": 1,
+      "anchor": "The plan greatly exceeds the team’s time or compute.",
+      "example": "An 80-hour plan requires a sustained GPU allocation the team cannot obtain."
+    },
+    {
+      "score": 2,
+      "anchor": "The plan barely fits and depends on unresolved high-effort work.",
+      "example": "The plan consumes 95 of 100 hours and the required integration has no tested path."
+    },
+    {
+      "score": 3,
+      "anchor": "The plan fits with a small margin and workable dependencies.",
+      "example": "An 85-hour implementation fits a 100-hour budget using documented endpoints."
+    },
+    {
+      "score": 4,
+      "anchor": "The plan fits with a clear fallback and spare time.",
+      "example": "A 65-hour plan in a 100-hour budget uses a tested local library and familiar tooling."
+    },
+    {
+      "score": 5,
+      "anchor": "The plan fits comfortably within hours, skills and compute.",
+      "example": "A 45-hour plan in a 100-hour budget uses a working example and existing skills."
+    }
+  ]
+}

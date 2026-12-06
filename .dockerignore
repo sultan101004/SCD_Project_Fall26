@@ -5,6 +5,8 @@
 !config/verdict.json
 !data/
 !data/cards-snapshot.jsonl
+!rubrics/
+!rubrics/*.json
 !eval/
 !eval/__init__.py
 !eval/retrieval/
@@ -15,6 +17,8 @@
 !services/requirements-client.txt
 !services/requirements-auth.txt
 !services/requirements-postgres.txt
+!services/requirements-cache.txt
+!services/cache.py
 !services/validation_contracts.py
 !services/auth_contracts.py
 !services/evidence_contracts.py

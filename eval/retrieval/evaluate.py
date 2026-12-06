@@ -7,6 +7,7 @@ Exits with status 1 when a gated measure drops below eval/retrieval/baseline.jso
 """
 
 import argparse
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -41,6 +42,7 @@ def main() -> None:
     queries: list[Query] = load_queries(options.queries)
     with httpx.Client(base_url=options.knowledge_url, timeout=10, trust_env=False) as client:
         report = evaluate(queries, http_search(client))
+    report["query_set_sha256"] = hashlib.sha256(options.queries.read_bytes()).hexdigest()
     options.output.parent.mkdir(parents=True, exist_ok=True)
     options.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     summary = {key: value for key, value in report.items() if key != "per_query"}
@@ -50,7 +52,10 @@ def main() -> None:
         options.baseline.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
         print(f"Wrote {options.baseline}")
         return
-    failures = regressions(report, json.loads(options.baseline.read_text(encoding="utf-8")))
+    baseline = json.loads(options.baseline.read_text(encoding="utf-8"))
+    if baseline.get("query_set_sha256") != report["query_set_sha256"]:
+        raise SystemExit("The query labels changed. Compare against a baseline for this query file.")
+    failures = regressions(report, baseline)
     if failures:
         print("Retrieval quality dropped: " + "; ".join(failures), file=sys.stderr)
         raise SystemExit(1)

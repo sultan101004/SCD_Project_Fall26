@@ -6,10 +6,11 @@ from contextlib import asynccontextmanager
 from typing import Annotated
 
 import psycopg
-from fastapi import FastAPI, Request, status
+from fastapi import FastAPI, Request, Response, status
 from fastapi.responses import JSONResponse
 from pydantic import Field
 
+from services.cache import cache_from_environment
 from services.evidence_contracts import CollectionReport, EvidenceCard, SearchQuery
 from services.niche_contracts import TopicMatches, TopicMatchesQuery
 from services.validation_contracts import Readiness
@@ -50,8 +51,10 @@ def create_app(repository: EvidenceRepository) -> FastAPI:
         return repository.ingest(cards)
 
     @api.post("/search")
-    def search(query: SearchQuery) -> list[Evidence]:
-        return list(repository.search(query))
+    def search(query: SearchQuery, response: Response) -> list[Evidence]:
+        cards, cache_status = repository.search(query)
+        response.headers["X-Cache"] = cache_status
+        return list(cards)
 
     @api.post("/topic-matches")
     def topic_matches(query: TopicMatchesQuery) -> TopicMatches:
@@ -61,5 +64,6 @@ def create_app(repository: EvidenceRepository) -> FastAPI:
 
 
 app = create_app(EvidenceRepository(
-    os.environ.get("EVIDENCE_DATABASE_URL", "postgresql://idea_evidence@127.0.0.1:5432/idea_evidence")
+    os.environ.get("EVIDENCE_DATABASE_URL", "postgresql://idea_evidence@127.0.0.1:5432/idea_evidence"),
+    cache_from_environment(),
 ))

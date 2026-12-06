@@ -1,5 +1,6 @@
 -r services/requirements-client.txt
 -r services/profiles/requirements.txt
+-r services/requirements-cache.txt
 mypy==2.4.1
 pytest==9.2.0
 ruff==0.17.6
