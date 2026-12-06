@@ -11,6 +11,7 @@ from pydantic import TypeAdapter
 
 from services.evidence_contracts import SearchQuery
 from services.orchestrator.demand import score_demand_pain
+from services.orchestrator.risk import score_risk
 from services.validation_contracts import (
     ActiveRun,
     CompletedRun,
@@ -57,7 +58,7 @@ def original_idea_request(run: ActiveRun, idea: IdeaVersion, evidence: list[Evid
             rubric_version="alternative-comparison@v1",
             model="student-review",
         )
-    scores = {Dimension.DEMAND: score_demand_pain(idea.problem, evidence)}
+    scores = {Dimension.DEMAND: score_demand_pain(idea.problem, evidence), Dimension.RISK: score_risk(idea, evidence)}
     if differentiation is not None:
         scores[Dimension.DIFFERENTIATION] = differentiation
     for dimension in Dimension:

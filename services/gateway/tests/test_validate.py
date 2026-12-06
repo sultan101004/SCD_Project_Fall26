@@ -1,5 +1,6 @@
 import asyncio
 import json
+from typing import Any
 from uuid import uuid4
 
 import httpx
@@ -37,6 +38,10 @@ def validate_gateway(
         profile_transport=profile_transport,
     )
     return httpx.ASGITransport(app=gateway)
+
+
+def scored_dimensions(card: dict[str, Any]) -> set[str]:
+    return {row["dimension"] for row in card["scores"] if row["score"] is not None}
 
 
 def test_same_example_returns_different_verdicts_for_different_profiles() -> None:
@@ -384,7 +389,7 @@ def test_alternative_review_requires_retrieved_evidence_and_applies_the_duplicat
             missing = (await client.get(await run_idea(1))).json()["verdict"]
             assert missing["verdict"] == "INSUFFICIENT_EVIDENCE"
             assert missing["gates"]["duplicate"] == "not_checked"
-            assert all(item["score"] is None for item in missing["scores"])
+            assert scored_dimensions(missing) == {"risk"}
             assert missing["independent_sources"] == 3
 
             cited = overlap | {"source_url": "https://example.com/1"}
@@ -416,7 +421,7 @@ def test_alternative_review_requires_retrieved_evidence_and_applies_the_duplicat
             })).json()["version"] == 4
             distinct_card = (await client.get(await run_idea(4))).json()["verdict"]
             assert distinct_card["gates"]["duplicate"] == "pass"
-            assert all(item["score"] is None for item in distinct_card["scores"])
+            assert scored_dimensions(distinct_card) == {"risk"}
             assert (await client.get(blocked_path)).json() == blocked
 
     asyncio.run(exercise())
