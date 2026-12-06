@@ -1,0 +1,98 @@
+name: CI/CD
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  code:
+    name: Code checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: |
+            requirements-dev.txt
+            services/**/requirements*.txt
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install dependencies
+        run: python -m pip install -r requirements-dev.txt
+      - name: Check Python lint and types
+        run: |
+          python -m ruff check .
+          python -m mypy --strict --explicit-package-bases services
+      - name: Check browser JavaScript syntax
+        run: |
+          for script in services/gateway/web/*.js; do
+            node --check "$script"
+          done
+      - name: Run Python tests
+        run: python -m pytest -q services
+
+  compose:
+    name: Docker Compose smoke test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Build service images
+        run: docker compose --profile '*' build
+      - name: Start the app and its databases
+        run: docker compose up --detach --no-build --wait --wait-timeout 120
+      - name: Validate the worked example over HTTP
+        run: python3 .github/scripts/smoke_validate.py http://127.0.0.1:8080
+      - name: Show service logs on failure
+        if: failure()
+        run: docker compose logs --no-color --tail=100
+      - name: Stop the CI stack
+        if: always()
+        run: docker compose down --volumes
+
+  publish:
+    name: Publish images to GHCR
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [code, compose]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Build release images
+        run: docker compose --profile '*' build
+      - name: Sign in to GitHub Container Registry
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Push commit-tagged service images
+        shell: bash
+        run: |
+          image_prefix="ghcr.io/${GITHUB_REPOSITORY,,}"
+          service_images=$(docker compose --profile '*' config --format json | jq -er '
+            .services | to_entries[] | select(.value.build) | [.key, .value.image] | @tsv
+          ')
+          while IFS=$'\t' read -r service image; do
+            release_image="$image_prefix-$service:$GITHUB_SHA"
+            docker tag "$image" "$release_image"
+            docker push "$release_image"
+          done <<< "$service_images"
