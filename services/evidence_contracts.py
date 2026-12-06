@@ -1,12 +1,24 @@
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 
 from pydantic import AwareDatetime, Field, HttpUrl
 
 from services.verdict.contracts import Contract, Evidence
 
 StoryId = Annotated[int, Field(strict=True, gt=0)]
-GitHubTopic = Literal["tabletop", "study", "planning"]
-GITHUB_TOPICS: tuple[GitHubTopic, ...] = ("tabletop", "study", "planning")
+GitHubTopic = Literal[
+    "tabletop", "study", "planning", "note-taking", "habit-tracker", "expense-tracker", "meal-planner",
+    "language-learning", "flashcards", "fitness-tracker", "personal-finance", "task-manager", "scheduling",
+    "accessibility", "chatbot", "code-review", "api-client", "static-site", "browser-extension",
+    "home-automation", "inventory", "invoicing", "job-board", "recipes", "kanban",
+]
+GITHUB_TOPICS: tuple[GitHubTopic, ...] = get_args(GitHubTopic)
+HackerNewsTheme = Literal[
+    "developer-tools", "study", "project-management", "game-master", "note-taking", "accessibility", "education",
+    "health", "personal-finance", "open-source", "ai-assistant", "scheduling", "students", "productivity",
+    "automation", "small-business", "remote-work", "privacy", "data-visualization", "mobile-app", "marketplace",
+    "community", "writing", "hardware", "climate",
+]
+HACKER_NEWS_THEMES: tuple[HackerNewsTheme, ...] = get_args(HackerNewsTheme)
 ProductHuntTopic = Literal[
     "developer-tools", "productivity", "education", "artificial-intelligence", "open-source",
     "design-tools", "health-fitness", "fintech", "games", "saas",

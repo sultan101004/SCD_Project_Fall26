@@ -46,6 +46,10 @@ def test_github_search_is_fixed_public_and_cached() -> None:
             assert (remote.url.host, remote.url.path) == ("api.github.com", "/search/repositories")
             assert "tabletop" in remote.url.params["q"] and "untrusted input" not in remote.url.params["q"]
             assert remote.headers["X-GitHub-Api-Version"] == "2026-03-10"
+            assert (remote.url.params["per_page"], remote.url.params["page"]) == ("100", "1")
+            assert (await client.get(url, params={"page": 3})).status_code == 200
+            assert requested[-1].url.params["page"] == "3"
+            assert (await client.get(url, params={"page": 6})).status_code == 422
 
     asyncio.run(exercise())
 
