@@ -1,0 +1,36 @@
+{
+  "dimension": "learning",
+  "version": "v1",
+  "levels": [
+    {
+      "score": 0,
+      "anchor": "The plan shows no new skill or result aligned with the goal.",
+      "example": "The project repeats a completed exercise without adding a measurable outcome."
+    },
+    {
+      "score": 1,
+      "anchor": "The plan provides one small familiar exercise.",
+      "example": "A static screen repeats a UI task the student already knows."
+    },
+    {
+      "score": 2,
+      "anchor": "The plan exercises one new relevant skill.",
+      "example": "The student builds a validated import that is new to them."
+    },
+    {
+      "score": 3,
+      "anchor": "The plan develops a few relevant skills and one demonstrable outcome.",
+      "example": "The student builds persistence and tests and can demo a saved run."
+    },
+    {
+      "score": 4,
+      "anchor": "The plan develops complementary skills and produces a measurable artifact.",
+      "example": "The student ships a service, demonstrates CI, and reports reproducible retrieval measures."
+    },
+    {
+      "score": 5,
+      "anchor": "The plan strongly serves the learning goal with several skills and verifiable outputs.",
+      "example": "The student designs, deploys, measures and explains a working multi-service application."
+    }
+  ]
+}

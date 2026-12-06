@@ -9,3 +9,10 @@ CREATE TABLE IF NOT EXISTS evidence_cards (
 );
 
 CREATE INDEX IF NOT EXISTS evidence_cards_document ON evidence_cards USING gin (document);
+
+CREATE TABLE IF NOT EXISTS evidence_search_revision (
+    singleton boolean PRIMARY KEY DEFAULT TRUE CHECK (singleton),
+    revision uuid NOT NULL DEFAULT gen_random_uuid()
+);
+
+INSERT INTO evidence_search_revision (singleton) VALUES (TRUE) ON CONFLICT DO NOTHING;

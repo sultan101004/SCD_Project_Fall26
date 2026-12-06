@@ -16,6 +16,7 @@ from services.verdict.contracts import (
     Stability,
     Verdict,
     VerdictCard,
+    VerdictRequest,
 )
 
 
@@ -125,6 +126,7 @@ class ActiveRun(RunInputs):
 class CompletedRun(RunInputs):
     status: Literal["completed"] = "completed"
     verdict: VerdictCard
+    verdict_input: VerdictRequest | None = None
 
 
 class FailedRun(RunInputs):

@@ -146,3 +146,24 @@
 - **Request** — Complete the semester project.
 - **AI contribution** — Added cluster manifests, delivery checks, a Jenkins pipeline, run timing and an operations page, curated evidence from a third source, and prepared reviewer and training inputs.
 - **Student changes and rationale** — Pending student review. Human labels and signatures remain the responsibility of the named reviewers.
+
+## 2026-12-06 · Hosted scoring and CUDA setup
+
+- **Tool** — Codex
+- **Request** — Set up hosted scoring and a CUDA runner.
+- **AI contribution** — Added a bounded and resumable Claude scoring pilot, a Colab notebook with a CUDA check, and LoRA training support for BF16 and FP16 GPUs.
+- **Student changes and rationale** — Pending student review.
+
+## 2026-12-06 · Free hosted scorer
+
+- **Tool** — Codex
+- **Request** — Use a free hosted alternative to the Claude API.
+- **AI contribution** — Added GroqCloud GPT-OSS 20B support with structured responses, citation validation, and resume guidance for rate limits.
+- **Student changes and rationale** — Pending student review.
+
+## 2026-12-06 · Evaluation and replay
+
+- **Tool** — Codex
+- **Request** — Finish the assignment and diagnose the Groq key prompt.
+- **AI contribution** — Added versioned rubrics, persisted verdict inputs, a replay and calibration CLI, and Redis caches. Corrected recall@5 and ran the retrieval drift comparison on the existing queries.
+- **Student changes and rationale** — Pending student review. Held-out judgments and signatures require the named students.

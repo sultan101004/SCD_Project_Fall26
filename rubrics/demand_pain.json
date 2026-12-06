@@ -1,0 +1,36 @@
+{
+  "dimension": "demand_pain",
+  "version": "v1",
+  "levels": [
+    {
+      "score": 0,
+      "anchor": "Evidence shows the problem is already resolved for the target users.",
+      "example": "A cited support note confirms the standard workflow now prevents the issue."
+    },
+    {
+      "score": 1,
+      "anchor": "One indirect or mild report describes the problem.",
+      "example": "A maintainer mentions one inconvenience without a firsthand report."
+    },
+    {
+      "score": 2,
+      "anchor": "One independent firsthand report describes a concrete difficulty.",
+      "example": "One student describes repeatedly losing notes during an import."
+    },
+    {
+      "score": 3,
+      "anchor": "Two independent firsthand reports show the same problem.",
+      "example": "Two unrelated users describe the same timetable conflicts."
+    },
+    {
+      "score": 4,
+      "anchor": "Three or more independent reports show material pain.",
+      "example": "Three independent maintainers describe hours spent on the same manual reconciliation."
+    },
+    {
+      "score": 5,
+      "anchor": "Many independent sources show a strong, recurring problem.",
+      "example": "Four unrelated reports include two that explicitly describe weekly recurrence."
+    }
+  ]
+}

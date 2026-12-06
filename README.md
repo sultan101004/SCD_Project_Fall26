@@ -95,7 +95,9 @@ docker compose run --rm -v "$PWD/data:/data" scout --from-snapshot /data/cards-s
 python -m eval.retrieval.evaluate --knowledge-url http://127.0.0.1:8004
 ```
 
-It writes `eval/results/retrieval.json` and exits with status 1 if recall@5, hit rate@5 or MRR falls more than 0.02 below [baseline.json](eval/retrieval/baseline.json). Current full-text search: recall@5 0.61, hit rate@5 1.00, MRR 0.76. Labels were drafted by matching intent terms in the snapshot, so a teammate should review them. Run with `--write-baseline` after an intended change.
+It writes `eval/results/retrieval.json` and exits with status 1 if recall@5, precision@5, hit rate@5 or MRR falls more than 0.02 below the [baseline](eval/retrieval/baseline.json). The current full-text run reached 7.51% recall@5, 60% precision@5, 100% hit rate@5 and 0.76 MRR. Recall uses all relevant cards for each query. Labels were drafted by matching intent terms in the snapshot and are awaiting student review. Run with `--write-baseline` after an intended change.
+
+Compare full reports for the same queries with `python -m eval.retrieval.drift BEFORE.json AFTER.json`. The [recorded comparison](eval/results/retrieval-drift.json) includes per-query rank and recall changes.
 
 ## Explore niches for Discover
 
@@ -187,13 +189,21 @@ Try the Risk score by writing a problem that mentions personal data and an unoff
 
 A hosted model can add a judgment to each rules-based score. Code, not the model, decides the final number. The model sees the rubric meaning, the idea and the retrieved evidence as data, and it must reply with JSON that cites only evidence it was given. The orchestrator averages its score with the rules score in half points, adds its valid citations, raises confidence when the two agree and lowers it when they differ by more than a point and a half. Any failure keeps the rules score, so validation never depends on the model.
 
-```sh
-export ANTHROPIC_API_KEY=...        # stays in your shell, never in the repository
-export SCORER_URL=http://scorer:8000
-docker compose --profile assist up -d --build --wait
-```
+[Set up the free Groq scoring pilot and run the app with the assist profile.](training/README.md#run-a-six-score-hosted-pilot)
 
-Model-assisted rows show a model name such as `rules-based+claude-haiku-5-5`, and the reason says whether the model agreed. The fine-tuned 1B to 3B model (M10) is still to come. This service is the slot it plugs into: `POST /score` takes a rubric, an idea and evidence and returns a score, confidence and cited ids.
+The hosted scorer uses [versioned rubrics with six score anchors and worked examples](rubrics/). The lower and higher anchors guide judgments across the full score range.
+
+Model-assisted rows show a model name such as `rules-based+openai/gpt-oss-120b`, and the reason says whether the model agreed. The fine-tuned 1B to 3B model (M10) is still to come. This service is the slot it plugs into: `POST /score` takes a rubric, an idea and evidence and returns a score, confidence and cited ids.
+
+## Replay a verdict and compare rule changes
+
+Download a completed run's JSON from `/runs/{run_id}` in the same browser session. Run `python -m eval.verdict replay RUN.json` from the repo root. The command reuses the stored evidence, facts and scores and checks the result against the saved verdict. Use `--rules` with the original config when replaying a run from a different rules version.
+
+To compare candidate thresholds or weights, create a JSONL file with each run's `verdict_input` as `request`, the independently reviewed verdict as `expected`, and the reviewer name as `reviewed_by`. Run `python -m eval.verdict calibrate REVIEWS.jsonl --before config/verdict.json --after CANDIDATE.json`. The report includes both confusion matrices and the count of GO predictions on human NO-GO cases. Use separate ideas from the scoring model's training set.
+
+## Redis caching
+
+Compose and the full Kubernetes deployment configure a private Redis cache for evidence search and verdicts. PostgreSQL remains authoritative. Retrieval entries expire after five minutes and new ingests change the cache revision. Verdict entries include the profile, evidence, scores, rubric versions and active rules. Internal `/search`, `/verdict` and `/whatif` responses report `hit`, `miss` or `bypass` in `X-Cache`.
 
 ## Challenge a score
 

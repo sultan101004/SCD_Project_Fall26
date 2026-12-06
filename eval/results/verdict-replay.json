@@ -1,0 +1,696 @@
+[
+  {
+    "available_hours": 120,
+    "run_id": "4c9fa9d8-a18f-4160-9cba-e38778b7acd6",
+    "exact_match": true,
+    "stored": {
+      "idea_id": "idea_example",
+      "version": 1,
+      "run_id": "4c9fa9d8-a18f-4160-9cba-e38778b7acd6",
+      "verdict": "GO",
+      "reason": "All gates, the score threshold, and dimension floors pass.",
+      "stability": "BORDERLINE",
+      "score": 70.5,
+      "confidence": 0.7283333333333334,
+      "gates": {
+        "risk": "pass",
+        "evidence": "pass",
+        "duplicate": "pass",
+        "feasibility": "pass"
+      },
+      "independent_sources": 3,
+      "platforms": 2,
+      "weights": {
+        "risk": 10,
+        "learning": 20,
+        "competition": 15,
+        "demand_pain": 15,
+        "feasibility": 25,
+        "differentiation": 15
+      },
+      "thresholds": {
+        "T_go": 70.0,
+        "T_no": 50.0,
+        "floor": 1.5,
+        "confidence": 0.5
+      },
+      "scores": [
+        {
+          "dimension": "demand_pain",
+          "score": 3.5,
+          "confidence": 0.8,
+          "evidence_ids": [
+            "card_a#c0"
+          ],
+          "reason": "The sample discussion describes students repeatedly struggling to find a free study room.",
+          "rubric_version": "example@v1",
+          "model": "fixture",
+          "features": {}
+        },
+        {
+          "dimension": "competition",
+          "score": 2.0,
+          "confidence": 0.7,
+          "evidence_ids": [
+            "card_b#c0"
+          ],
+          "reason": "The sample competitor offers a booking calendar and room search.",
+          "rubric_version": "example@v1",
+          "model": "fixture",
+          "features": {}
+        },
+        {
+          "dimension": "differentiation",
+          "score": 3.0,
+          "confidence": 0.8,
+          "evidence_ids": [
+            "card_b#c0"
+          ],
+          "reason": "The sample competitor does not show how recently room availability was confirmed.",
+          "rubric_version": "example@v1",
+          "model": "fixture",
+          "features": {}
+        },
+        {
+          "dimension": "feasibility",
+          "score": 4.0,
+          "confidence": 0.8,
+          "evidence_ids": [
+            "card_c#c0"
+          ],
+          "reason": "The sample prototype limits the first version to a single building and manual room updates.",
+          "rubric_version": "example@v1",
+          "model": "fixture",
+          "features": {}
+        },
+        {
+          "dimension": "risk",
+          "score": 3.5,
+          "confidence": 0.8,
+          "evidence_ids": [
+            "card_c#c0"
+          ],
+          "reason": "The sample prototype can publish room status without tracking individual students.",
+          "rubric_version": "example@v1",
+          "model": "fixture",
+          "features": {}
+        },
+        {
+          "dimension": "learning",
+          "score": 4.5,
+          "confidence": 0.8,
+          "evidence_ids": [
+            "card_c#c0"
+          ],
+          "reason": "The sample build would give students practice designing an API, storing events, and showing live updates.",
+          "rubric_version": "example@v1",
+          "model": "fixture",
+          "features": {}
+        }
+      ],
+      "weakest_dimension": "competition",
+      "evidence": [
+        {
+          "evidence_id": "card_a#c0",
+          "card_id": "card_a",
+          "source": "hackernews",
+          "independence_key": "publisher-a",
+          "url": "https://example.com/discussion",
+          "title": null,
+          "quote": null
+        },
+        {
+          "evidence_id": "card_b#c0",
+          "card_id": "card_b",
+          "source": "github",
+          "independence_key": "publisher-b",
+          "url": "https://example.org/issue",
+          "title": null,
+          "quote": null
+        },
+        {
+          "evidence_id": "card_c#c0",
+          "card_id": "card_c",
+          "source": "github",
+          "independence_key": "publisher-c",
+          "url": "https://example.net/repository",
+          "title": null,
+          "quote": null
+        }
+      ],
+      "what_would_make_go": {
+        "current_verdict": "GO",
+        "stable_go_required": true,
+        "changes": [
+          {
+            "change": "Raise competition to 3 with stronger evidence.",
+            "dimension": "competition",
+            "new_dimension_score": 3.0,
+            "new_score": 73.5,
+            "new_verdict": "GO",
+            "stability": "STABLE"
+          }
+        ],
+        "next_step": null
+      },
+      "sensitivity": {
+        "runs": 14,
+        "flips": [
+          {
+            "varied": "weight",
+            "dimension": "competition",
+            "before": 15.0,
+            "after": 18.0,
+            "verdict": "PIVOT"
+          },
+          {
+            "varied": "weight",
+            "dimension": "feasibility",
+            "before": 25.0,
+            "after": 20.0,
+            "verdict": "PIVOT"
+          },
+          {
+            "varied": "weight",
+            "dimension": "learning",
+            "before": 20.0,
+            "after": 16.0,
+            "verdict": "PIVOT"
+          },
+          {
+            "varied": "score",
+            "dimension": "competition",
+            "before": 2.0,
+            "after": 1.0,
+            "verdict": "PIVOT"
+          }
+        ]
+      },
+      "versions": {
+        "engine": "m11@v2",
+        "rubrics": "example@v1",
+        "profile_weights": "weights@v1"
+      },
+      "challenges": []
+    },
+    "replayed": {
+      "idea_id": "idea_example",
+      "version": 1,
+      "run_id": "4c9fa9d8-a18f-4160-9cba-e38778b7acd6",
+      "verdict": "GO",
+      "reason": "All gates, the score threshold, and dimension floors pass.",
+      "stability": "BORDERLINE",
+      "score": 70.5,
+      "confidence": 0.7283333333333334,
+      "gates": {
+        "evidence": "pass",
+        "feasibility": "pass",
+        "risk": "pass",
+        "duplicate": "pass"
+      },
+      "independent_sources": 3,
+      "platforms": 2,
+      "weights": {
+        "demand_pain": 15,
+        "competition": 15,
+        "differentiation": 15,
+        "feasibility": 25,
+        "risk": 10,
+        "learning": 20
+      },
+      "thresholds": {
+        "T_go": 70.0,
+        "T_no": 50.0,
+        "floor": 1.5,
+        "confidence": 0.5
+      },
+      "scores": [
+        {
+          "dimension": "demand_pain",
+          "score": 3.5,
+          "confidence": 0.8,
+          "evidence_ids": [
+            "card_a#c0"
+          ],
+          "reason": "The sample discussion describes students repeatedly struggling to find a free study room.",
+          "rubric_version": "example@v1",
+          "model": "fixture",
+          "features": {}
+        },
+        {
+          "dimension": "competition",
+          "score": 2.0,
+          "confidence": 0.7,
+          "evidence_ids": [
+            "card_b#c0"
+          ],
+          "reason": "The sample competitor offers a booking calendar and room search.",
+          "rubric_version": "example@v1",
+          "model": "fixture",
+          "features": {}
+        },
+        {
+          "dimension": "differentiation",
+          "score": 3.0,
+          "confidence": 0.8,
+          "evidence_ids": [
+            "card_b#c0"
+          ],
+          "reason": "The sample competitor does not show how recently room availability was confirmed.",
+          "rubric_version": "example@v1",
+          "model": "fixture",
+          "features": {}
+        },
+        {
+          "dimension": "feasibility",
+          "score": 4.0,
+          "confidence": 0.8,
+          "evidence_ids": [
+            "card_c#c0"
+          ],
+          "reason": "The sample prototype limits the first version to a single building and manual room updates.",
+          "rubric_version": "example@v1",
+          "model": "fixture",
+          "features": {}
+        },
+        {
+          "dimension": "risk",
+          "score": 3.5,
+          "confidence": 0.8,
+          "evidence_ids": [
+            "card_c#c0"
+          ],
+          "reason": "The sample prototype can publish room status without tracking individual students.",
+          "rubric_version": "example@v1",
+          "model": "fixture",
+          "features": {}
+        },
+        {
+          "dimension": "learning",
+          "score": 4.5,
+          "confidence": 0.8,
+          "evidence_ids": [
+            "card_c#c0"
+          ],
+          "reason": "The sample build would give students practice designing an API, storing events, and showing live updates.",
+          "rubric_version": "example@v1",
+          "model": "fixture",
+          "features": {}
+        }
+      ],
+      "weakest_dimension": "competition",
+      "evidence": [
+        {
+          "evidence_id": "card_a#c0",
+          "card_id": "card_a",
+          "source": "hackernews",
+          "independence_key": "publisher-a",
+          "url": "https://example.com/discussion",
+          "title": null,
+          "quote": null
+        },
+        {
+          "evidence_id": "card_b#c0",
+          "card_id": "card_b",
+          "source": "github",
+          "independence_key": "publisher-b",
+          "url": "https://example.org/issue",
+          "title": null,
+          "quote": null
+        },
+        {
+          "evidence_id": "card_c#c0",
+          "card_id": "card_c",
+          "source": "github",
+          "independence_key": "publisher-c",
+          "url": "https://example.net/repository",
+          "title": null,
+          "quote": null
+        }
+      ],
+      "what_would_make_go": {
+        "current_verdict": "GO",
+        "stable_go_required": true,
+        "changes": [
+          {
+            "change": "Raise competition to 3 with stronger evidence.",
+            "dimension": "competition",
+            "new_dimension_score": 3.0,
+            "new_score": 73.5,
+            "new_verdict": "GO",
+            "stability": "STABLE"
+          }
+        ],
+        "next_step": null
+      },
+      "sensitivity": {
+        "runs": 14,
+        "flips": [
+          {
+            "varied": "weight",
+            "dimension": "competition",
+            "before": 15.0,
+            "after": 18.0,
+            "verdict": "PIVOT"
+          },
+          {
+            "varied": "weight",
+            "dimension": "feasibility",
+            "before": 25.0,
+            "after": 20.0,
+            "verdict": "PIVOT"
+          },
+          {
+            "varied": "weight",
+            "dimension": "learning",
+            "before": 20.0,
+            "after": 16.0,
+            "verdict": "PIVOT"
+          },
+          {
+            "varied": "score",
+            "dimension": "competition",
+            "before": 2.0,
+            "after": 1.0,
+            "verdict": "PIVOT"
+          }
+        ]
+      },
+      "versions": {
+        "engine": "m11@v2",
+        "rubrics": "example@v1",
+        "profile_weights": "weights@v1"
+      },
+      "challenges": []
+    }
+  },
+  {
+    "available_hours": 60,
+    "run_id": "c10d53b8-b8f0-4852-9efa-764904a2aed5",
+    "exact_match": true,
+    "stored": {
+      "idea_id": "idea_example",
+      "version": 1,
+      "run_id": "c10d53b8-b8f0-4852-9efa-764904a2aed5",
+      "verdict": "NO-GO",
+      "reason": "Build effort exceeds available time by 30 hours.",
+      "stability": null,
+      "score": null,
+      "confidence": null,
+      "gates": {
+        "risk": "not_checked",
+        "evidence": "pass",
+        "duplicate": "not_checked",
+        "feasibility": "fail"
+      },
+      "independent_sources": 3,
+      "platforms": 2,
+      "weights": {
+        "risk": 10,
+        "learning": 20,
+        "competition": 15,
+        "demand_pain": 15,
+        "feasibility": 25,
+        "differentiation": 15
+      },
+      "thresholds": {
+        "T_go": 70.0,
+        "T_no": 50.0,
+        "floor": 1.5,
+        "confidence": 0.5
+      },
+      "scores": [
+        {
+          "dimension": "demand_pain",
+          "score": 3.5,
+          "confidence": 0.8,
+          "evidence_ids": [
+            "card_a#c0"
+          ],
+          "reason": "The sample discussion describes students repeatedly struggling to find a free study room.",
+          "rubric_version": "example@v1",
+          "model": "fixture",
+          "features": {}
+        },
+        {
+          "dimension": "competition",
+          "score": 2.0,
+          "confidence": 0.7,
+          "evidence_ids": [
+            "card_b#c0"
+          ],
+          "reason": "The sample competitor offers a booking calendar and room search.",
+          "rubric_version": "example@v1",
+          "model": "fixture",
+          "features": {}
+        },
+        {
+          "dimension": "differentiation",
+          "score": 3.0,
+          "confidence": 0.8,
+          "evidence_ids": [
+            "card_b#c0"
+          ],
+          "reason": "The sample competitor does not show how recently room availability was confirmed.",
+          "rubric_version": "example@v1",
+          "model": "fixture",
+          "features": {}
+        },
+        {
+          "dimension": "feasibility",
+          "score": 4.0,
+          "confidence": 0.8,
+          "evidence_ids": [
+            "card_c#c0"
+          ],
+          "reason": "The sample prototype limits the first version to a single building and manual room updates.",
+          "rubric_version": "example@v1",
+          "model": "fixture",
+          "features": {}
+        },
+        {
+          "dimension": "risk",
+          "score": 3.5,
+          "confidence": 0.8,
+          "evidence_ids": [
+            "card_c#c0"
+          ],
+          "reason": "The sample prototype can publish room status without tracking individual students.",
+          "rubric_version": "example@v1",
+          "model": "fixture",
+          "features": {}
+        },
+        {
+          "dimension": "learning",
+          "score": 4.5,
+          "confidence": 0.8,
+          "evidence_ids": [
+            "card_c#c0"
+          ],
+          "reason": "The sample build would give students practice designing an API, storing events, and showing live updates.",
+          "rubric_version": "example@v1",
+          "model": "fixture",
+          "features": {}
+        }
+      ],
+      "weakest_dimension": "competition",
+      "evidence": [
+        {
+          "evidence_id": "card_a#c0",
+          "card_id": "card_a",
+          "source": "hackernews",
+          "independence_key": "publisher-a",
+          "url": "https://example.com/discussion",
+          "title": null,
+          "quote": null
+        },
+        {
+          "evidence_id": "card_b#c0",
+          "card_id": "card_b",
+          "source": "github",
+          "independence_key": "publisher-b",
+          "url": "https://example.org/issue",
+          "title": null,
+          "quote": null
+        },
+        {
+          "evidence_id": "card_c#c0",
+          "card_id": "card_c",
+          "source": "github",
+          "independence_key": "publisher-c",
+          "url": "https://example.net/repository",
+          "title": null,
+          "quote": null
+        }
+      ],
+      "what_would_make_go": {
+        "current_verdict": "NO-GO",
+        "stable_go_required": false,
+        "changes": [],
+        "next_step": "Reduce the estimated effort or free up at least 30 hours."
+      },
+      "sensitivity": {
+        "runs": 0,
+        "flips": []
+      },
+      "versions": {
+        "engine": "m11@v2",
+        "rubrics": "example@v1",
+        "profile_weights": "weights@v1"
+      },
+      "challenges": []
+    },
+    "replayed": {
+      "idea_id": "idea_example",
+      "version": 1,
+      "run_id": "c10d53b8-b8f0-4852-9efa-764904a2aed5",
+      "verdict": "NO-GO",
+      "reason": "Build effort exceeds available time by 30 hours.",
+      "stability": null,
+      "score": null,
+      "confidence": null,
+      "gates": {
+        "evidence": "pass",
+        "feasibility": "fail",
+        "risk": "not_checked",
+        "duplicate": "not_checked"
+      },
+      "independent_sources": 3,
+      "platforms": 2,
+      "weights": {
+        "demand_pain": 15,
+        "competition": 15,
+        "differentiation": 15,
+        "feasibility": 25,
+        "risk": 10,
+        "learning": 20
+      },
+      "thresholds": {
+        "T_go": 70.0,
+        "T_no": 50.0,
+        "floor": 1.5,
+        "confidence": 0.5
+      },
+      "scores": [
+        {
+          "dimension": "demand_pain",
+          "score": 3.5,
+          "confidence": 0.8,
+          "evidence_ids": [
+            "card_a#c0"
+          ],
+          "reason": "The sample discussion describes students repeatedly struggling to find a free study room.",
+          "rubric_version": "example@v1",
+          "model": "fixture",
+          "features": {}
+        },
+        {
+          "dimension": "competition",
+          "score": 2.0,
+          "confidence": 0.7,
+          "evidence_ids": [
+            "card_b#c0"
+          ],
+          "reason": "The sample competitor offers a booking calendar and room search.",
+          "rubric_version": "example@v1",
+          "model": "fixture",
+          "features": {}
+        },
+        {
+          "dimension": "differentiation",
+          "score": 3.0,
+          "confidence": 0.8,
+          "evidence_ids": [
+            "card_b#c0"
+          ],
+          "reason": "The sample competitor does not show how recently room availability was confirmed.",
+          "rubric_version": "example@v1",
+          "model": "fixture",
+          "features": {}
+        },
+        {
+          "dimension": "feasibility",
+          "score": 4.0,
+          "confidence": 0.8,
+          "evidence_ids": [
+            "card_c#c0"
+          ],
+          "reason": "The sample prototype limits the first version to a single building and manual room updates.",
+          "rubric_version": "example@v1",
+          "model": "fixture",
+          "features": {}
+        },
+        {
+          "dimension": "risk",
+          "score": 3.5,
+          "confidence": 0.8,
+          "evidence_ids": [
+            "card_c#c0"
+          ],
+          "reason": "The sample prototype can publish room status without tracking individual students.",
+          "rubric_version": "example@v1",
+          "model": "fixture",
+          "features": {}
+        },
+        {
+          "dimension": "learning",
+          "score": 4.5,
+          "confidence": 0.8,
+          "evidence_ids": [
+            "card_c#c0"
+          ],
+          "reason": "The sample build would give students practice designing an API, storing events, and showing live updates.",
+          "rubric_version": "example@v1",
+          "model": "fixture",
+          "features": {}
+        }
+      ],
+      "weakest_dimension": "competition",
+      "evidence": [
+        {
+          "evidence_id": "card_a#c0",
+          "card_id": "card_a",
+          "source": "hackernews",
+          "independence_key": "publisher-a",
+          "url": "https://example.com/discussion",
+          "title": null,
+          "quote": null
+        },
+        {
+          "evidence_id": "card_b#c0",
+          "card_id": "card_b",
+          "source": "github",
+          "independence_key": "publisher-b",
+          "url": "https://example.org/issue",
+          "title": null,
+          "quote": null
+        },
+        {
+          "evidence_id": "card_c#c0",
+          "card_id": "card_c",
+          "source": "github",
+          "independence_key": "publisher-c",
+          "url": "https://example.net/repository",
+          "title": null,
+          "quote": null
+        }
+      ],
+      "what_would_make_go": {
+        "current_verdict": "NO-GO",
+        "stable_go_required": false,
+        "changes": [],
+        "next_step": "Reduce the estimated effort or free up at least 30 hours."
+      },
+      "sensitivity": {
+        "runs": 0,
+        "flips": []
+      },
+      "versions": {
+        "engine": "m11@v2",
+        "rubrics": "example@v1",
+        "profile_weights": "weights@v1"
+      },
+      "challenges": []
+    }
+  }
+]

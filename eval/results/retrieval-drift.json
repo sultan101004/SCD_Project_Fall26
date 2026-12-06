@@ -1,0 +1,39 @@
+{
+  "query_set_sha256": "ee825f9050a454b64f5be17be68736c6284f09d5a46362e73ed9191b5514962c",
+  "queries": 25,
+  "metrics": {
+    "recall_at_5": {
+      "before": 0.0757,
+      "after": 0.0751,
+      "change": -0.0006
+    },
+    "precision_at_5": {
+      "before": 0.608,
+      "after": 0.6,
+      "change": -0.008
+    },
+    "hit_rate_at_5": {
+      "before": 1.0,
+      "after": 1.0,
+      "change": 0.0
+    },
+    "mrr": {
+      "before": 0.76,
+      "after": 0.76,
+      "change": 0.0
+    }
+  },
+  "regressions": [],
+  "query_changes": {
+    "q24": {
+      "first_relevant_rank": [
+        1,
+        1
+      ],
+      "recall_at_5": [
+        0.06666666666666667,
+        0.05333333333333334
+      ]
+    }
+  }
+}

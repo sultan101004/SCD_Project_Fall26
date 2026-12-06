@@ -1,0 +1,36 @@
+{
+  "dimension": "competition",
+  "version": "v1",
+  "levels": [
+    {
+      "score": 0,
+      "anchor": "Dominant direct alternatives already serve the target segment.",
+      "example": "Several established tools supply the complete workflow with widespread adoption."
+    },
+    {
+      "score": 1,
+      "anchor": "Many strong direct alternatives leave very little room.",
+      "example": "The cited directories list ten mature tools serving the same users."
+    },
+    {
+      "score": 2,
+      "anchor": "Several strong alternatives cover most of the target workflow.",
+      "example": "Eight maintained tools offer nearly the same editor and export format."
+    },
+    {
+      "score": 3,
+      "anchor": "Several direct alternatives leave some room to enter.",
+      "example": "Three maintained student planners cover the core feature, with limited support for the target campus."
+    },
+    {
+      "score": 4,
+      "anchor": "Only one clear direct alternative constrains entry.",
+      "example": "One active project targets the same users and workflow."
+    },
+    {
+      "score": 5,
+      "anchor": "The cited search shows few or weak direct alternatives.",
+      "example": "The closest two results are abandoned or solve a different task."
+    }
+  ]
+}

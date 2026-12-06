@@ -3,10 +3,18 @@
 import argparse
 import asyncio
 import json
+import sys
+from getpass import getpass
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Any
+
+import httpx
 
 from services.scorer.judge import (
     SYSTEM,
+    Completer,
+    GroqCompleter,
     build_prompt,
     completer_from_environment,
     judge,
@@ -16,24 +24,103 @@ from services.scoring_contracts import ModelJudgment, ScoreRequest
 from .prepare import write_rows
 
 
-async def label(source: Path, output: Path) -> None:
-    completer = completer_from_environment()
+def read_rows(path: Path) -> list[dict[str, Any]]:
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def checkpoint(output: Path, rows: list[dict[str, Any]]) -> None:
+    with TemporaryDirectory(dir=output.parent) as directory:
+        staged = Path(directory) / output.name
+        write_rows(staged, rows)
+        staged.replace(output)
+
+
+def describe_api_error(error: httpx.HTTPStatusError) -> str:
+    response = error.response
+    provider = {"api.anthropic.com": "Claude", "api.groq.com": "Groq"}.get(
+        error.request.url.host, "Hosted scorer",
+    )
+    prefix = f"{provider} returned HTTP {response.status_code}."
+    try:
+        payload = response.json()
+    except ValueError:
+        payload = None
+    detail = payload.get("error") if isinstance(payload, dict) else None
+    message = detail.get("message") if isinstance(detail, dict) else None
+    if not isinstance(message, str) or not message.strip():
+        message = response.text.strip() or "The response body was empty."
+    content_type = response.headers.get("content-type", "unknown content type").split(";", 1)[0]
+    request_id = response.headers.get("request-id", "no request ID")
+    key = error.request.headers.get("x-api-key") or error.request.headers.get(
+        "authorization", "",
+    ).removeprefix("Bearer ")
+    metadata = f"({content_type}, {request_id})"
+    if key:
+        message = message.replace(key, "[redacted]")
+        metadata = metadata.replace(key, "[redacted]")
+    readable = f"{message.strip()[:400]} {metadata}"
+    if response.status_code == 429:
+        retry_after = response.headers.get("retry-after", "")
+        readable += f" Retry after {retry_after} seconds." if retry_after.isdecimal() else ""
+        readable += " Rerun to continue from the saved labels."
+    safe_detail = "".join(char if char.isprintable() else " " for char in readable)
+    return f"{prefix} {safe_detail}"
+
+
+async def label(
+    source: Path, output: Path, limit: int | None = None, *, completer: Completer | None = None,
+) -> None:
+    if source.resolve() == output.resolve():
+        raise SystemExit("Choose a separate output file for draft labels.")
+    completer = completer or completer_from_environment()
     if completer is None:
-        raise SystemExit("Configure ANTHROPIC_API_KEY before generating hosted draft labels.")
-    rows = [json.loads(line) for line in source.read_text().splitlines() if line.strip()]
-    for row in rows:
-        if row["label"] is None:
-            result = await judge(completer, ScoreRequest.model_validate(row["request"]))
-            if result is not None:
-                row["label"] = result.model_dump(mode="json")
-    write_rows(output, rows)
-    print(f"Labelled {sum(row['label'] is not None for row in rows)} of {len(rows)} rows.")
+        raise SystemExit("Configure GROQ_API_KEY or ANTHROPIC_API_KEY before generating hosted draft labels.")
+    rows = read_rows(source)
+    if output.exists():
+        saved = read_rows(output)
+        keys = ("idea_id", "split", "request")
+        if len(saved) != len(rows) or any(
+            previous[key] != original[key]
+            for previous, original in zip(saved, rows, strict=True) for key in keys
+        ):
+            raise SystemExit("Existing labels belong to a different input. Choose a new output file.")
+        rows = saved
+
+    pending = [
+        (row, ScoreRequest.model_validate(row["request"]))
+        for row in rows if row["label"] is None
+    ][:limit]
+    completed = len(rows) - sum(row["label"] is None for row in rows)
+    print(f"Using {completer.model} for {len(pending)} unlabelled rows.", flush=True)
+    if not output.exists():
+        checkpoint(output, rows)
+    failed = 0
+    for row, request in pending:
+        try:
+            result = await judge(completer, request, raise_http_errors=True)
+        except httpx.HTTPStatusError as error:
+            raise SystemExit(describe_api_error(error)) from None
+        except httpx.RequestError:
+            raise SystemExit("The hosted scoring API could not be reached. Rerun to resume.") from None
+        if result is None:
+            print(
+                f"No valid judgment after two attempts for {row['idea_id']} / "
+                f"{request.dimension.value}.", flush=True,
+            )
+            failed += 1
+            continue
+        row["label"] = result.model_dump(mode="json")
+        checkpoint(output, rows)
+        completed += 1
+        print(f"Saved {request.dimension.value} for {row['idea_id']} ({completed}/{len(rows)}).", flush=True)
+    print(f"{completed} of {len(rows)} rows labelled in {output}.")
+    if failed:
+        raise SystemExit(f"{failed} attempted rows still need labels. Rerun to retry them.")
 
 
 def export(source: Path, output: Path, review: bool) -> None:
     selected = []
-    for line in source.read_text().splitlines():
-        row = json.loads(line)
+    for row in read_rows(source):
         if row["split"] != ("review" if review else "train"):
             raise ValueError("Training and review inputs must use separate ideas.")
         if row["label"] is None or (review and not row["reviewed_by"]):
@@ -57,14 +144,41 @@ def export(source: Path, output: Path, review: bool) -> None:
     print(f"Exported {len(selected)} examples.")
 
 
+async def check_groq(completer: GroqCompleter) -> None:
+    try:
+        available = await completer.available_models()
+    except httpx.HTTPStatusError as error:
+        raise SystemExit(f"Groq key check failed. {describe_api_error(error)}") from None
+    except httpx.RequestError:
+        raise SystemExit("The Groq key check could not reach api.groq.com.") from None
+    if completer.model not in available:
+        raise SystemExit(f"Groq accepted the key, but the project does not list {completer.model}.")
+    print(f"Groq accepted the key and lists {completer.model}.", flush=True)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("label", "export-train", "export-review"))
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--limit", type=int, help="Maximum unlabelled rows to attempt in this run")
+    parser.add_argument("--prompt-groq-key", action="store_true", help="Enter and check a Groq key for this run")
     args = parser.parse_args()
+    if args.limit is not None and (args.command != "label" or args.limit < 1):
+        parser.error("--limit requires the label command and a positive number")
+    completer = None
+    if args.prompt_groq_key:
+        if args.command != "label" or not sys.stdin.isatty():
+            parser.error("--prompt-groq-key requires the label command in an interactive terminal")
+        key = getpass("Groq API key: ").strip()
+        if not key:
+            parser.error("No key was entered. In Ubuntu Terminal, paste with Ctrl+Shift+V and press Enter.")
+        if not key.isascii() or not key.isprintable() or " " in key:
+            parser.error("Copy the key from GroqCloud and paste just the key, without the Authorization header.")
+        completer = GroqCompleter(key)
+        asyncio.run(check_groq(completer))
     if args.command == "label":
-        asyncio.run(label(args.source, args.output))
+        asyncio.run(label(args.source, args.output, args.limit, completer=completer))
     else:
         export(args.source, args.output, review=args.command == "export-review")
 

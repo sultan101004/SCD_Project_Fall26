@@ -338,7 +338,8 @@ def create_app(
                 error="The Verdict Engine could not complete this run.",
             )
         return CompletedRun(
-            run_id=run.run_id, profile=run.profile, idea=run.idea, challenged_run=run.challenged_run, verdict=card
+            run_id=run.run_id, profile=run.profile, idea=run.idea, challenged_run=run.challenged_run,
+            verdict=card, verdict_input=request,
         )
 
     async def evaluate(run: ActiveRun, version: IdeaVersion | None) -> TerminalRun:

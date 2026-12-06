@@ -47,7 +47,7 @@ def score_query(query: Query, card_ids: Sequence[str], sources: Sequence[str]) -
     return QueryResult(
         id=query.id,
         first_relevant_rank=ranks[0] if ranks else None,
-        recall_at_5=hits / min(len(query.relevant), K),
+        recall_at_5=hits / len(query.relevant),
         precision_at_5=hits / K,
         sources_in_results=len(set(sources)),
         returned=len(card_ids),
@@ -75,7 +75,7 @@ def evaluate(queries: Sequence[Query], search: Search) -> dict[str, object]:
     return summarize(results) | {"per_query": [asdict(result) for result in results]}
 
 
-GATED = ("recall_at_5", "hit_rate_at_5", "mrr")
+GATED = ("recall_at_5", "precision_at_5", "hit_rate_at_5", "mrr")
 
 
 def regressions(current: dict[str, object], baseline: dict[str, object], tolerance: float = 0.02) -> list[str]:

@@ -299,6 +299,8 @@ spec:
               name: idea-runtime
               key: evidence-url
               optional: false
+        - name: REDIS_URL
+          value: redis://redis:6379/0
 ---
 apiVersion: v1
 kind: Service

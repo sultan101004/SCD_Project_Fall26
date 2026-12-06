@@ -1,0 +1,36 @@
+{
+  "dimension": "differentiation",
+  "version": "v1",
+  "levels": [
+    {
+      "score": 0,
+      "anchor": "The proposed workflow duplicates one cited alternative.",
+      "example": "A cited editor serves the same users with the same operations and outputs."
+    },
+    {
+      "score": 1,
+      "anchor": "The only differences are visual or cosmetic.",
+      "example": "A rebranded planner changes colors while retaining the existing workflow."
+    },
+    {
+      "score": 2,
+      "anchor": "The overlap is material and a user-visible gap remains unsupported.",
+      "example": "An existing editor covers all core tasks and the proposed extra feature has no supporting demand."
+    },
+    {
+      "score": 3,
+      "anchor": "A cited comparison supports one concrete gap despite overlap.",
+      "example": "A comparable editor exports images but lacks the project format users request."
+    },
+    {
+      "score": 4,
+      "anchor": "A cited comparison shows distinct users or a different core workflow.",
+      "example": "The alternative serves solo users while the proposed workflow addresses team scheduling."
+    },
+    {
+      "score": 5,
+      "anchor": "Evidence confirms a material gap across close alternatives.",
+      "example": "Multiple comparable products lack offline export and independent users report needing it."
+    }
+  ]
+}

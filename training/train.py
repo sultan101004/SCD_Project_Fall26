@@ -24,6 +24,7 @@ def main() -> None:
     parser.add_argument("--model", default="Qwen/Qwen2.5-1.5B-Instruct")
     parser.add_argument("--revision", required=True, help="Pinned Hugging Face model revision")
     parser.add_argument("--epochs", type=float, default=2)
+    parser.add_argument("--smoke", action="store_true", help="Run one optimizer step without exporting a model")
     args = parser.parse_args()
     if not torch.cuda.is_available():
         raise SystemExit("Run LoRA training on a CUDA worker.")
@@ -31,9 +32,12 @@ def main() -> None:
     rows = [json.loads(line) for line in args.training_data.read_text().splitlines() if line.strip()]
     if len(rows) < 300:
         raise SystemExit("Export at least 300 labelled training examples first.")
+    bf16 = torch.cuda.is_bf16_supported(including_emulation=False)
+    precision = "bf16" if bf16 else "fp16"
+    print(f"Training on {torch.cuda.get_device_name()} with {precision} mixed precision.", flush=True)
     tokenizer = AutoTokenizer.from_pretrained(args.model, revision=args.revision)
     model = AutoModelForCausalLM.from_pretrained(
-        args.model, revision=args.revision, dtype=torch.bfloat16,
+        args.model, revision=args.revision, dtype=torch.bfloat16 if bf16 else torch.float16,
     )
     model = get_peft_model(model, LoraConfig(
         task_type="CAUSAL_LM", r=8, lora_alpha=16, lora_dropout=0.05, target_modules=["q_proj", "v_proj"],
@@ -44,8 +48,10 @@ def main() -> None:
     validation_rows = []
     for row in rows:
         messages = row["messages"]
-        prompt = tokenizer.apply_chat_template(messages[:-1], tokenize=True, add_generation_prompt=True)
-        full = tokenizer.apply_chat_template(messages, tokenize=True)
+        prompt = tokenizer.apply_chat_template(
+            messages[:-1], tokenize=True, add_generation_prompt=True, return_dict=False,
+        )
+        full = tokenizer.apply_chat_template(messages, tokenize=True, return_dict=False)
         if full[:len(prompt)] != prompt or len(full) > 4096:
             raise ValueError(f"Unsupported prompt prefix or sequence length for {row['idea_id']}")
         encoded = {
@@ -65,9 +71,13 @@ def main() -> None:
         per_device_eval_batch_size=1,
         gradient_accumulation_steps=8,
         num_train_epochs=args.epochs,
-        bf16=True,
-        eval_strategy="epoch",
-        save_strategy="epoch",
+        bf16=bf16,
+        fp16=not bf16,
+        gradient_checkpointing=True,
+        gradient_checkpointing_kwargs={"use_reentrant": False},
+        max_steps=1 if args.smoke else -1,
+        eval_strategy="no" if args.smoke else "epoch",
+        save_strategy="no" if args.smoke else "epoch",
         logging_steps=5,
         report_to="none",
         seed=42,
@@ -78,13 +88,18 @@ def main() -> None:
         data_collator=DataCollatorForSeq2Seq(tokenizer, padding=True, label_pad_token_id=-100),
     )
     trainer.train()
+    if args.smoke:
+        return
     trainer.save_model(str(args.output_dir / "adapter"))
     tokenizer.save_pretrained(args.output_dir / "adapter")
-    model.merge_and_unload().save_pretrained(args.output_dir / "merged")
+    merged = model.merge_and_unload()
+    merged.config.use_cache = True
+    merged.save_pretrained(args.output_dir / "merged")
     tokenizer.save_pretrained(args.output_dir / "merged")
     (args.output_dir / "settings.json").write_text(json.dumps({
         "base_model": args.model, "revision": args.revision, "epochs": args.epochs, "rank": 8,
         "learning_rate": 2e-4, "batch_size": 1, "gradient_accumulation_steps": 8,
+        "precision": precision, "gpu": torch.cuda.get_device_name(),
         "train_rows": len(train_rows), "validation_rows": len(validation_rows),
         "validation_loss": [step for step in trainer.state.log_history if "eval_loss" in step],
     }, indent=2) + "\n")

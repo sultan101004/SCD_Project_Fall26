@@ -69,6 +69,7 @@ services:
       dockerfile: services/scorer/Dockerfile
     environment:
       # The key stays in your shell. It is never written to the repository or the image.
+      GROQ_API_KEY: "${GROQ_API_KEY:-}"
       ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
       SCORER_MODEL: "${SCORER_MODEL:-claude-haiku-5-5}"
       LOCAL_SCORER_URL: "${LOCAL_SCORER_URL:-}"
@@ -89,8 +90,26 @@ services:
     build:
       context: .
       dockerfile: services/verdict/Dockerfile
+    environment:
+      REDIS_URL: redis://redis:6379/0
+    networks:
+      - default
+      - cache
     read_only: true
     healthcheck: *api-healthcheck
+
+  redis:
+    image: redis:8.10.3-alpine@sha256:7958cfbb9d152f87dadfbc89f1b0b15938f0b81ff8982feb327476f4911935c3
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "32mb", "--maxmemory-policy", "allkeys-lru"]
+    user: "999:999"
+    read_only: true
+    networks:
+      - cache
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 2s
+      retries: 8
 
   profiles:
     image: idea-validator-profiles:dev
@@ -165,9 +184,11 @@ services:
       dockerfile: services/knowledge/Dockerfile
     environment:
       EVIDENCE_DATABASE_URL: postgresql://idea_evidence@knowledge-db:5432/idea_evidence
+      REDIS_URL: redis://redis:6379/0
     networks:
       - evidence_api
       - evidence_storage
+      - cache
     read_only: true
     healthcheck: *api-healthcheck
     depends_on:
@@ -230,6 +251,8 @@ networks:
   evidence_storage:
     internal: true
   evidence_api:
+    internal: true
+  cache:
     internal: true
 
 volumes:

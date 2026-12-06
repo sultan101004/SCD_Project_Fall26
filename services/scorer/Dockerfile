@@ -11,6 +11,7 @@ COPY --from=build /install /usr/local
 COPY services/verdict/contracts.py services/verdict/
 COPY services/validation_contracts.py services/scoring_contracts.py services/
 COPY services/scorer/*.py services/scorer/
+COPY rubrics/*.json rubrics/
 USER 10001:10001
 EXPOSE 8000
 CMD ["uvicorn", "services.scorer.api:app", "--host", "0.0.0.0", "--port", "8000"]
