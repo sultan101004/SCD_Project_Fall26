@@ -123,6 +123,10 @@
           <h3>Dimension scores</h3>
           <p class="hint" id="score-hint"></p>
           <div id="dimension-scores"></div>
+          <details class="detail evidence" id="run-input-evidence" hidden>
+            <summary>Saved inputs used for scoring</summary>
+            <ul id="run-input-evidence-list"></ul>
+          </details>
           <details class="detail" id="sensitivity-section" hidden>
             <summary>What could flip this verdict?</summary>
             <p id="sensitivity-note" class="hint"></p>
@@ -157,6 +161,25 @@
           <p class="hint">Add the tasks needed for this version and estimate the hours for each.</p>
           <div id="build-tasks"></div>
           <button class="secondary" id="add-build-task" type="button">Add task</button>
+          <h4 class="build-readiness-title">Skills and resources</h4>
+          <label for="draft-build-skills">Skills for this build</label>
+          <select id="draft-build-skills">
+            <option value="">Review pending</option>
+            <option value="ready">Skills ready</option>
+            <option value="learning_planned">Learning time included in the estimate</option>
+            <option value="missing">Required skill still missing</option>
+          </select>
+          <label for="draft-build-resources">Tools and compute</label>
+          <select id="draft-build-resources">
+            <option value="">Review pending</option>
+            <option value="ready">Tools and compute available</option>
+            <option value="missing">Required resource missing</option>
+          </select>
+          <div id="feasibility-note-field" hidden>
+            <label for="draft-feasibility-note">Build readiness note</label>
+            <textarea id="draft-feasibility-note" rows="2" maxlength="500" aria-describedby="feasibility-note-hint"></textarea>
+            <p class="hint" id="feasibility-note-hint">Name the skills and tools you can use and anything you still need.</p>
+          </div>
         </section>
         <section class="idea-editor-section" aria-labelledby="risk-review-title">
           <h3 id="risk-review-title">Legal and safety review</h3>

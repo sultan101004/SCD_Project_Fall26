@@ -58,6 +58,9 @@ def test_evidence_gate_requires_independent_sources_and_platforms(
         payload["evidence"][2]["independence_key"] = payload["evidence"][1]["independence_key"]
     if same_platform:
         payload["evidence"][0]["source"] = "GITHUB"
+    payload["input_evidence"] = [{"evidence_id": "build-plan", "title": "Build plan", "quote": "80 hours."}]
+    feasibility = next(row for row in payload["scores"] if row["dimension"] == "feasibility")
+    feasibility["evidence_ids"] = ["build-plan"]
     payload["facts"]["estimated_hours"] = 500
     card = run(payload, rules)
     assert card.verdict == "INSUFFICIENT_EVIDENCE"

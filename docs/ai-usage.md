@@ -83,3 +83,17 @@
 - **Request** — Continue to the first scoring dimension and explain it with a practical example.
 - **AI contribution** — Added a versioned rules-based demand scorer with source deduplication, recurrence counts, citations, and abstention. Integrated it into validation and added an end-to-end test.
 - **Student changes and rationale** — Pending student review.
+
+## 2026-12-06 · Competition scoring
+
+- **Tool** — Codex
+- **Request** — Continue to the next validation dimension after publishing the project checkpoint.
+- **AI contribution** — Added a provisional competition score based on a cited direct competitor. Extended the comparison regression test to verify score stability when differentiation changes and abstention when direct competition lacks evidence.
+- **Student changes and rationale** — Pending student review.
+
+## 2026-12-06 · Feasibility scoring
+
+- **Tool** — Codex
+- **Request** — Continue by scoring the time reserve and the skills and resources needed to build the idea.
+- **AI contribution** — Added versioned build readiness reviews, a time-reserve rubric, private plan citations, and validation tests for score boundaries and public source counts.
+- **Student changes and rationale** — Pending student review.

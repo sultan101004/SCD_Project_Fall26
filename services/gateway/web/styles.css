@@ -123,6 +123,7 @@ button:disabled { background: #63796f; cursor: wait; }
 .build-task-hours { flex: 0 1 88px; }
 .build-task button { flex: 0 0 auto; }
 #add-build-task { margin-top: 12px; }
+.build-readiness-title { margin-top: 19px; }
 #password-hint { margin-top: 6px; }
 .mode-toggle { margin-top: 8px; }
 .profile-status { margin-top: 12px; color: var(--muted); font-size: .9rem; }

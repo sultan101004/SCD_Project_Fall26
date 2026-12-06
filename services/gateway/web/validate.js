@@ -119,6 +119,7 @@ async function loadHistory(older = false) {
 
 function renderEvidence(card, original) {
   const references = new Map();
+  const details = byId("evidence-section");
   const evidence = card.evidence.map((item, index) => {
     const source = sourceNames[item.source] ?? item.source;
     const label = original ? item.title ?? source : `Sample ${source} · ${item.evidence_id}`;
@@ -137,10 +138,9 @@ function renderEvidence(card, original) {
     } else {
       entry.textContent = label;
     }
-    references.set(item.evidence_id, { id: entry.id, label });
+    references.set(item.evidence_id, { id: entry.id, label, details });
     return entry;
   });
-  const details = byId("evidence-section");
   byId("evidence-title").textContent = original ? `Retrieved evidence (${evidence.length})` : "Sample evidence";
   byId("evidence-summary").textContent = original
     ? (evidence.length ? "These public results matched terms in your idea." : "No evidence was attached to this run.")
@@ -149,6 +149,20 @@ function renderEvidence(card, original) {
   details.hidden = !original && !evidence.length;
   details.open = original && Boolean(evidence.length);
   return references;
+}
+
+function renderInputEvidence(items, references) {
+  const details = byId("run-input-evidence");
+  const entries = items.map((item, index) => {
+    const entry = element("li");
+    entry.id = `input-evidence-${index + 1}`;
+    entry.append(element("strong", item.title), element("p", item.quote, "hint review-summary"));
+    references.set(item.evidence_id, { id: entry.id, label: item.title, details });
+    return entry;
+  });
+  byId("run-input-evidence-list").replaceChildren(...entries);
+  details.open = false;
+  details.hidden = entries.length === 0;
 }
 
 function renderDimensions(card, references) {
@@ -163,7 +177,9 @@ function renderDimensions(card, references) {
   }
   const rows = card.scores.map((item) => {
     const row = element("details", undefined, "score");
-    row.open = item.dimension === "demand_pain" && item.model === "rules-based";
+    row.open = (item.dimension === "demand_pain" && item.model === "rules-based")
+      || (item.dimension === "competition" && item.rubric_version === "competition@v1" && item.score !== null)
+      || (item.dimension === "feasibility" && item.model === "build-plan");
     const summary = element("summary");
     const measure = element("strong", item.score === null ? "Abstained" : `${formatter.format(item.score)} / 5`);
     measure.append(element("small", `${card.weights[item.dimension]}% weight`));
@@ -173,7 +189,7 @@ function renderDimensions(card, references) {
       const reference = references.get(evidenceId);
       const link = element("a", reference.label);
       link.href = `#${reference.id}`;
-      link.addEventListener("click", () => { byId("evidence-section").open = true; });
+      link.addEventListener("click", () => { reference.details.open = true; });
       const citation = element("p");
       citation.append(link);
       row.append(citation);
@@ -253,7 +269,9 @@ function renderCard({ verdict: card, profile, idea }) {
   review.hidden = !note;
   review.textContent = note ? `Your review · ${note}` : "";
   renderAlternative(card, idea?.alternative_review);
-  renderDimensions(card, renderEvidence(card, Boolean(idea)));
+  const references = renderEvidence(card, Boolean(idea));
+  renderInputEvidence(card.input_evidence ?? [], references);
+  renderDimensions(card, references);
   renderSensitivity(card);
 
   const preview = card.what_would_make_go.changes[0];

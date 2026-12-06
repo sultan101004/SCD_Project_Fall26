@@ -11,7 +11,7 @@ COPY --from=build /install /usr/local
 COPY examples/worked_example.json examples/
 COPY services/verdict/contracts.py services/verdict/
 COPY services/validation_contracts.py services/evidence_contracts.py services/
-COPY services/orchestrator/api.py services/orchestrator/demand.py services/orchestrator/
+COPY services/orchestrator/api.py services/orchestrator/demand.py services/orchestrator/feasibility.py services/orchestrator/
 USER 10001:10001
 EXPOSE 8000
 CMD ["uvicorn", "services.orchestrator.api:app", "--host", "0.0.0.0", "--port", "8000"]

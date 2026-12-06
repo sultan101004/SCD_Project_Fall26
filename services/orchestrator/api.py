@@ -11,8 +11,10 @@ from pydantic import TypeAdapter
 
 from services.evidence_contracts import SearchQuery
 from services.orchestrator.demand import score_demand_pain
+from services.orchestrator.feasibility import score_feasibility
 from services.validation_contracts import (
     ActiveRun,
+    AlternativeReview,
     CompletedRun,
     ExampleIdea,
     FailedRun,
@@ -41,6 +43,36 @@ logger = logging.getLogger(__name__)
 EVIDENCE_SCHEMA = TypeAdapter(list[Evidence])
 
 
+def score_competition(review: AlternativeReview | None, source: Evidence | None) -> DimensionScore:
+    score = None
+    citations = []
+    if review is None:
+        reason = "Compare a product that might solve the same problem for your users."
+    elif source is None:
+        reason = "The comparison needs a source from this run’s retrieved evidence."
+    elif review.finding == "distinct":
+        reason = (
+            f"Your comparison identifies {review.product} as serving different users or offering different core features. "
+            "Look for a direct competitor to estimate how crowded the market is."
+        )
+    else:
+        score = 3
+        citations = [source.evidence_id]
+        reason = (
+            f"Your comparison identifies {review.product} as a direct competitor. "
+            "One reviewed product gives a provisional score of 3 out of 5."
+        )
+    return DimensionScore(
+        dimension=Dimension.COMPETITION,
+        score=score,
+        confidence=0,
+        evidence_ids=citations,
+        reason=reason,
+        rubric_version="competition@v1",
+        model="student-review",
+    )
+
+
 def original_idea_request(run: ActiveRun, idea: IdeaVersion, evidence: list[Evidence]) -> VerdictRequest:
     risk = idea.risk_review
     alternative = idea.alternative_review
@@ -57,7 +89,12 @@ def original_idea_request(run: ActiveRun, idea: IdeaVersion, evidence: list[Evid
             rubric_version="alternative-comparison@v1",
             model="student-review",
         )
-    scores = {Dimension.DEMAND: score_demand_pain(idea.problem, evidence)}
+    feasibility, build_plan = score_feasibility(idea, run.profile.available_hours)
+    scores = {
+        Dimension.DEMAND: score_demand_pain(idea.problem, evidence),
+        Dimension.COMPETITION: score_competition(alternative, source),
+        Dimension.FEASIBILITY: feasibility,
+    }
     if differentiation is not None:
         scores[Dimension.DIFFERENTIATION] = differentiation
     for dimension in Dimension:
@@ -84,7 +121,8 @@ def original_idea_request(run: ActiveRun, idea: IdeaVersion, evidence: list[Evid
             duplicate_assessed=source is not None,
         ),
         evidence=evidence,
-        rubric_set_version="idea-validation@v1",
+        input_evidence=[build_plan] if build_plan is not None else None,
+        rubric_set_version="idea-validation@v3",
         scores=[scores[dimension] for dimension in Dimension],
     )
 
@@ -236,6 +274,7 @@ def create_app(
                 estimated_hours=version.estimated_hours,
                 risk_review=version.risk_review,
                 alternative_review=version.alternative_review,
+                feasibility_review=version.feasibility_review,
             )
         profile = Profile(goal=submission.goal, available_hours=submission.available_hours)
         run = ActiveRun(run_id=uuid4(), profile=profile, idea=idea)

@@ -10,6 +10,9 @@ const form = byId("idea-form");
 const draftFields = byId("idea-draft-fields");
 const taskList = byId("build-tasks");
 const addTask = byId("add-build-task");
+const buildSkills = byId("draft-build-skills");
+const buildResources = byId("draft-build-resources");
+const feasibilityNote = byId("draft-feasibility-note");
 const riskStatus = byId("draft-risk-status");
 const riskNote = byId("draft-risk-note");
 const alternativeFinding = byId("draft-alternative-finding");
@@ -124,6 +127,12 @@ function updateRiskNote() {
   riskNote.required = reviewed;
 }
 
+function updateFeasibilityNote() {
+  const reviewing = Boolean(buildSkills.value || buildResources.value);
+  byId("feasibility-note-field").hidden = !reviewing;
+  feasibilityNote.required = reviewing;
+}
+
 function updateAlternativeFields() {
   const compared = Boolean(alternativeFinding.value);
   byId("alternative-fields").hidden = !compared;
@@ -173,6 +182,10 @@ function openEditor(version) {
   taskList.replaceChildren();
   for (const task of version?.build_tasks ?? []) appendTask(task);
   updateEstimate();
+  buildSkills.value = version?.feasibility_review?.skills ?? "";
+  buildResources.value = version?.feasibility_review?.resources ?? "";
+  feasibilityNote.value = version?.feasibility_review?.note ?? "";
+  updateFeasibilityNote();
   riskStatus.value = version?.risk_review?.status ?? "";
   riskNote.value = version?.risk_review?.note ?? "";
   updateRiskNote();
@@ -194,6 +207,8 @@ addTask.addEventListener("click", () => {
   updateEstimate();
 });
 taskList.addEventListener("input", updateEstimate);
+buildSkills.addEventListener("change", updateFeasibilityNote);
+buildResources.addEventListener("change", updateFeasibilityNote);
 riskStatus.addEventListener("change", updateRiskNote);
 alternativeFinding.addEventListener("change", updateAlternativeFields);
 byId("close-idea-dialog").addEventListener("click", () => dialog.close());
@@ -209,6 +224,11 @@ form.addEventListener("submit", async (event) => {
     problem: form.elements.problem.value.trim(),
     target_users: form.elements.target_users.value.trim(),
     build_tasks: readTasks(),
+    feasibility_review: buildSkills.value || buildResources.value ? {
+      skills: buildSkills.value,
+      resources: buildResources.value,
+      note: feasibilityNote.value.trim(),
+    } : null,
     risk_review: riskStatus.value ? { status: riskStatus.value, note: riskNote.value.trim() } : null,
     alternative_review: alternativeFinding.value ? {
       finding: alternativeFinding.value,
@@ -223,6 +243,11 @@ form.addEventListener("submit", async (event) => {
   }
   if (draft.build_tasks.some((task) => !task.name || !Number.isFinite(task.hours) || task.hours <= 0)) {
     showMessage("idea-form-error", "Enter a name and a positive number of hours for each task.");
+    return;
+  }
+  const feasibility = draft.feasibility_review;
+  if (feasibility && (!feasibility.skills || !feasibility.resources || !feasibility.note)) {
+    showMessage("idea-form-error", "Review skills and resources and enter a build readiness note.");
     return;
   }
   if (draft.risk_review && !draft.risk_review.note) {

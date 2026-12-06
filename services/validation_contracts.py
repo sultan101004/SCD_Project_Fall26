@@ -42,6 +42,12 @@ class AlternativeReview(Contract):
     note: Annotated[str, Field(min_length=1, max_length=500)]
 
 
+class FeasibilityReview(Contract):
+    skills: Literal["ready", "learning_planned", "missing"]
+    resources: Literal["ready", "missing"]
+    note: Annotated[str, Field(min_length=1, max_length=500)]
+
+
 class IdeaDraft(Contract):
     title: Annotated[str, Field(min_length=1, max_length=120)]
     problem: Annotated[str, Field(min_length=1, max_length=1500)]
@@ -49,6 +55,7 @@ class IdeaDraft(Contract):
     build_tasks: Annotated[list[BuildTask], Field(max_length=20)] = Field(default_factory=list)
     risk_review: RiskReview | None = None
     alternative_review: AlternativeReview | None = None
+    feasibility_review: FeasibilityReview | None = None
 
     @property
     def estimated_hours(self) -> float | None:
@@ -75,6 +82,7 @@ class RunIdea(IdeaVersionRef):
     estimated_hours: Hours | None = None
     risk_review: RiskReview | None = None
     alternative_review: AlternativeReview | None = None
+    feasibility_review: FeasibilityReview | None = None
 
 
 class ValidationRequest(Profile):

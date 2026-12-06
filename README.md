@@ -100,6 +100,24 @@ The `demand-pain@v1` baseline checks Ask HN excerpts for a firsthand difficulty 
 
 This phase adds a rules-based scorer. The model-assisted judgment and confidence calibration in the brief are still to come. The scorer can show a partial result when the verdict stops at a required check. A combined score still needs supported scores for all six dimensions.
 
+## Read the competition score
+
+In a practice revision of your tabletop benchmark, compare with **D20 Bench** using its retrieved source. Select **Same users and features, no meaningful gap** and rerun. Under **Dimension scores**, the same comparison yields **Competition 3/5** and **Differentiation 2/5**. The alternatives check stops the run with **NO-GO**.
+
+If you can describe a meaningful gap, revise the comparison and rerun. Differentiation rises to **3/5** and the alternatives check passes. Competition stays at **3/5** because the same direct competitor exists.
+
+The `competition@v1` baseline uses one direct competitor from your review and cites the matching retrieved source. It uses the midpoint provisionally and leaves confidence at zero until there is independent assessment. A different audience or feature set yields an abstention, since that comparison alone cannot tell us how crowded the market is.
+
+## Score build feasibility
+
+Open **Edit latest → Build estimate → Skills and resources**. With your 80-hour benchmark, mark the skills and tools you have and write a short note. For a practice review, use `I can write and test Python on my laptop.` Save and validate with 110 hours available. The **Feasibility** row should show **5/5** and a 30-hour reserve. Open its citation to see the plan and hours used for that run.
+
+Run the same version with 80 hours available. The hours check still passes, and the score drops to **2/5** because the plan has no time in reserve. Try 110 hours again with a new version that records a missing resource. The time check passes and the score drops to **1/5**.
+
+Under `feasibility@v1`, a plan needs at least 20% of available time in reserve for **5/5**. A reserve from 10% to under 20% gives **4/5**, and a smaller positive reserve gives **3/5**. Planned learning caps the score at 3, and a missing skill or resource caps it at 1. An estimate over the available hours gives 0. Reviews and estimates are self-reported, so the baseline uses provisional confidence. The scorer abstains if either the estimate or the review is missing.
+
+The plan citation is stored as private run input evidence. It can support the feasibility score without adding a source or platform to the public evidence check. Opening a saved run shows the hours and note it used.
+
 ## Try the Verdict Engine directly
 
 From the repository root, run the service with Docker.
