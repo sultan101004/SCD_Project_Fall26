@@ -384,9 +384,9 @@ function renderCard({ run_id: runId, verdict: card, profile, idea, challenged_ru
   renderSensitivity(card);
 
   const origin = idea?.whatif;
-  const note = byId("run-whatif");
-  note.hidden = !origin;
-  note.textContent = origin
+  const whatIfNote = byId("run-whatif");
+  whatIfNote.hidden = !origin;
+  whatIfNote.textContent = origin
     ? `Applied from version ${origin.from_version} · ${origin.change} Projected ${formatter.format(origin.projected_score)} / 100 (${verdicts[origin.projected_verdict][0]}), `
       + `actual ${card.score === null ? "no combined score" : `${formatter.format(card.score)} / 100`} (${verdicts[card.verdict][0]}).`
     : "";
