@@ -1,5 +1,7 @@
 # CS4032 submission status
 
+[Report.pdf](../output/pdf/Report.pdf) includes the project report and captioned screenshots taken in the running app, GitHub, and live terminal sessions.
+
 ## Verified
 
 - Discover and Validate both work in the browser. Discover returns ranked drafts and server-sent progress updates. Validate supports the four checks, six scoring dimensions, challenges, what-if versions, comparisons, and run history.
@@ -18,8 +20,13 @@
 - [Profile and GO verdict](evidence/profile-and-verdict.png) shows the 120-hour Portfolio worked example.
 - [Insufficient evidence](evidence/insufficient-evidence.png) shows the validation stop for a draft with an incomplete review.
 - [Accepted feasibility challenge](evidence/feasibility-challenge.png) shows the critic accepting the objection and lowering the score by 0.5.
+- [What-if Version 2](evidence/what-if-version-2.png) shows the difference between the projected GO at 70 and the actual PIVOT at 66 after applying the change.
 - [Operations](evidence/operations.png) shows observed step counts and average latency.
 - [Kubernetes measurements](evidence/kubernetes-measurements.txt) records PVCs, process CPU and memory, and the HPA reading after release verification.
+- [Cluster and rollout terminal](evidence/live-cluster-terminal.png) shows the running pods, bound volumes and Verdict Engine image revisions.
+- [Main protection and network probe](evidence/live-network-terminal.png) shows the required checks and the live egress test.
+- [Retrieval drift terminal](evidence/live-retrieval-terminal.png) shows current measurements and the regression gate.
+- [Verdict replay terminal](evidence/live-replay-terminal.png) shows verified replays, trace IDs and the Redis cache smoke check.
 - [Merged pull request](https://github.com/sultan101004/SCD_Project_Fall26/pull/1), [failing check](https://github.com/sultan101004/SCD_Project_Fall26/actions/runs/47636025039), and [passing replacement run](https://github.com/sultan101004/SCD_Project_Fall26/actions/runs/47636172742) record the earlier repository check cycle.
 - [Design decisions](design-decisions.md), [AI usage](ai-usage.md), and [contribution draft](contributions.md) cover the supporting records.
 
@@ -29,4 +36,8 @@
 - Provision and run the Jenkins pipeline with a registry credential and the test-cluster kubeconfig. Capture separate successful and failing runs and verify scheduled evaluation.
 - Extend retrieval to hybrid search with reranking and verify human-assigned relevance judgments.
 - Add live spending estimates, budget approval and replay for upstream tool calls. Expand Discover beyond the small set of starter proposals.
-- Complete the requested screenshots and measurements, check the contribution record against both members' records, add both signatures, and submit through GCR.
+- Capture both Jenkins outcomes and the fine-tuning comparison. Check the contribution record against both members' records, add both signatures, and submit through GCR.
+
+## Rebuild the report
+
+Update the report body or the screenshot files, then run `python scripts/build-report.py` with ReportLab, pypdf and the DejaVu fonts installed. The script combines the body and the evidence appendix into `output/pdf/Report.pdf`.
