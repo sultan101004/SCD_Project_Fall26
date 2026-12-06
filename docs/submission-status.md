@@ -12,6 +12,8 @@
 
 - [Discover results](evidence/discover.png) shows the ranked drafts and their citations on desktop.
 - [Discover on mobile](evidence/discover-mobile.png) shows the draft handoff at a narrow viewport.
+- [Operations](evidence/operations.png) shows observed step counts and average latency.
+- [Kubernetes measurements](evidence/kubernetes-measurements.txt) records PVCs, process CPU and memory, and the HPA reading after release verification.
 - [Merged pull request](https://github.com/sultan101004/SCD_Project_Fall26/pull/1), [failing check](https://github.com/sultan101004/SCD_Project_Fall26/actions/runs/47636025039), and [passing replacement run](https://github.com/sultan101004/SCD_Project_Fall26/actions/runs/47636172742) record the earlier repository check cycle.
 - [Design decisions](design-decisions.md), [AI usage](ai-usage.md), and [contribution draft](contributions.md) cover the supporting records.
 

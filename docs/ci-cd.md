@@ -23,7 +23,7 @@ scripts/cluster-eval.sh idea-validator-scout:dev
 kubectl -n idea-validator port-forward svc/gateway 8081:8000
 ```
 
-The gateway is the HTTP entry point. Port forwarding is sufficient on a local cluster. For the Ingress resource, enable an NGINX Ingress controller in the `ingress-nginx` namespace and route `idea-validator.local` to it. Enable metrics-server to exercise the gateway HPA. The scorer is scaled to zero until a model is configured and reachable. The two PostgreSQL databases use PVCs and a generated Secret. Resource values are initial limits for the test cluster.
+The gateway is the HTTP entry point. Port forwarding is sufficient on a local cluster. For the Ingress resource, enable an NGINX Ingress controller in the `ingress-nginx` namespace and route `idea-validator.local` to it. The scorer is scaled to zero until a model is configured and reachable. The two PostgreSQL databases use PVCs and a generated Secret. The test cluster's metrics-server reported 34–58 MiB per app pod in one sample. The gateway HPA reported 40% CPU utilization against its 75% target, with one replica. Use a representative load test before sizing production limits. [Recorded measurements](evidence/kubernetes-measurements.txt)
 
 ## Jenkins
 
