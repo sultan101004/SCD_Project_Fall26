@@ -315,7 +315,7 @@ async function runValidation(profile, idea) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(idea ? { ...profile, idea: { idea_id: idea.idea_id, version: idea.version } } : profile),
     });
-    for (let attempt = 0; attempt < 25; attempt += 1) {
+    for (let attempt = 0; attempt < 75; attempt += 1) {
       const run = await request(`/runs/${runId}`, { cache: "no-store" });
       if (run.status === "completed") {
         renderCard(run);

@@ -1,6 +1,7 @@
 import re
 from collections.abc import Iterable
 from fractions import Fraction
+from math import floor
 
 from services.validation_contracts import IdeaVersion
 from services.verdict.contracts import Evidence
@@ -16,8 +17,8 @@ def evidence_text(item: Evidence) -> str:
 
 
 def round_half(value: float) -> float:
-    # Scores move in half points so the same inputs always give the same card.
-    return float(round(Fraction(value).limit_denominator(1000) * 2) / 2)
+    # Scores move in half points. Halfway values round up, not to even, so 4.25 gives 4.5.
+    return float(floor(Fraction(value).limit_denominator(1000) * 2 + Fraction(1, 2)) / 2)
 
 
 def matching(patterns: dict[str, re.Pattern[str]], text: str) -> set[str]:

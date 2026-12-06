@@ -10,6 +10,7 @@ from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, status
 from pydantic import TypeAdapter
 
 from services.evidence_contracts import SearchQuery
+from services.orchestrator.assist import assist_scores
 from services.orchestrator.demand import score_demand_pain
 from services.orchestrator.learning import score_learning
 from services.orchestrator.market import (
@@ -18,6 +19,7 @@ from services.orchestrator.market import (
     score_feasibility,
 )
 from services.orchestrator.risk import score_risk
+from services.scoring_contracts import ModelJudgment, ScoreRequest
 from services.validation_contracts import (
     ActiveRun,
     CompletedRun,
@@ -112,6 +114,8 @@ def create_app(
     profile_transport: httpx.AsyncBaseTransport | None = None,
     knowledge_url: str = "http://127.0.0.1:8004",
     knowledge_transport: httpx.AsyncBaseTransport | None = None,
+    scorer_url: str | None = None,
+    scorer_transport: httpx.AsyncBaseTransport | None = None,
 ) -> FastAPI:
     api = FastAPI(title="Validate Orchestrator")
     example = VerdictRequest.model_validate_json(EXAMPLE_PATH.read_bytes())
@@ -148,6 +152,16 @@ def create_app(
             response.raise_for_status()
             return EVIDENCE_SCHEMA.validate_json(response.content)
 
+    async def judge(request: ScoreRequest) -> ModelJudgment | None:
+        if scorer_url is None:
+            return None
+        async with httpx.AsyncClient(
+            base_url=scorer_url, timeout=18, trust_env=False, transport=scorer_transport
+        ) as client:
+            response = await client.post("/score", json=request.model_dump(mode="json"))
+            response.raise_for_status()
+            return ModelJudgment.model_validate_json(response.content)
+
     async def store_run(method: str, path: str, run: ValidationRun, owner: UUID | None) -> None:
         headers = {"X-Run-Owner": str(owner)} if owner is not None else {}
         async with httpx.AsyncClient(
@@ -170,7 +184,10 @@ def create_app(
             request = example.model_copy(update={"profile": run.profile, "run_id": str(run.run_id)})
         else:
             try:
-                request = original_idea_request(run, version, await search_evidence(version))
+                evidence = await search_evidence(version)
+                request = original_idea_request(run, version, evidence)
+                if scorer_url is not None:
+                    request = await assist_scores(request, version, evidence, judge)
             except (httpx.HTTPError, ValueError) as exc:
                 logger.warning("Evidence search failed for run %s (%s)", run.run_id, type(exc).__name__)
                 return FailedRun(
@@ -268,4 +285,5 @@ app = create_app(
     os.environ.get("VERDICT_URL", "http://127.0.0.1:8002"),
     profile_url=os.environ.get("PROFILE_URL", "http://127.0.0.1:8003"),
     knowledge_url=os.environ.get("KNOWLEDGE_URL", "http://127.0.0.1:8004"),
+    scorer_url=os.environ.get("SCORER_URL") or None,
 )
