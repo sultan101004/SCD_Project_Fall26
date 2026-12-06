@@ -11,6 +11,7 @@ from pydantic import TypeAdapter
 
 from services.evidence_contracts import SearchQuery
 from services.orchestrator.assist import assist_scores
+from services.orchestrator.challenge import challenge
 from services.orchestrator.demand import score_demand_pain
 from services.orchestrator.learning import score_learning
 from services.orchestrator.market import (
@@ -22,6 +23,8 @@ from services.orchestrator.risk import score_risk
 from services.scoring_contracts import ModelJudgment, ScoreRequest
 from services.validation_contracts import (
     ActiveRun,
+    ChallengeOutcome,
+    ChallengeRequest,
     CompletedRun,
     ExampleIdea,
     FailedRun,
@@ -48,6 +51,7 @@ EXAMPLE_PATH = Path(__file__).resolve().parents[2] / "examples" / "worked_exampl
 RunOwner = Annotated[UUID | None, Header()]
 logger = logging.getLogger(__name__)
 EVIDENCE_SCHEMA = TypeAdapter(list[Evidence])
+RUN_SCHEMA = TypeAdapter[ValidationRun](ValidationRun)
 
 
 def original_idea_request(run: ActiveRun, idea: IdeaVersion, evidence: list[Evidence]) -> VerdictRequest:
@@ -179,6 +183,29 @@ def create_app(
                         raise ValueError("Run storage returned an unexpected run ID")
                     return
 
+    async def decide(run: ActiveRun, request: VerdictRequest) -> TerminalRun:
+        try:
+            async with httpx.AsyncClient(
+                base_url=verdict_url, timeout=5, trust_env=False, transport=transport
+            ) as client:
+                response = await client.post("/verdict", json=request.model_dump(mode="json"))
+                response.raise_for_status()
+                card = VerdictCard.model_validate_json(response.content)
+                if (card.run_id, card.idea_id, card.version) != (request.run_id, request.idea_id, request.version):
+                    raise ValueError("Verdict response does not match the current run")
+        except (httpx.HTTPError, ValueError) as exc:
+            logger.warning("Verdict evaluation failed for run %s (%s)", run.run_id, type(exc).__name__)
+            return FailedRun(
+                run_id=run.run_id,
+                profile=run.profile,
+                idea=run.idea,
+                challenged_run=run.challenged_run,
+                error="The Verdict Engine could not complete this run.",
+            )
+        return CompletedRun(
+            run_id=run.run_id, profile=run.profile, idea=run.idea, challenged_run=run.challenged_run, verdict=card
+        )
+
     async def evaluate(run: ActiveRun, version: IdeaVersion | None) -> TerminalRun:
         if version is None:
             request = example.model_copy(update={"profile": run.profile, "run_id": str(run.run_id)})
@@ -196,24 +223,7 @@ def create_app(
                     idea=run.idea,
                     error="The evidence search service could not complete this run.",
                 )
-        try:
-            async with httpx.AsyncClient(
-                base_url=verdict_url, timeout=5, trust_env=False, transport=transport
-            ) as client:
-                response = await client.post("/verdict", json=request.model_dump(mode="json"))
-                response.raise_for_status()
-                card = VerdictCard.model_validate_json(response.content)
-                if (card.run_id, card.idea_id, card.version) != (request.run_id, request.idea_id, request.version):
-                    raise ValueError("Verdict response does not match the current run")
-        except (httpx.HTTPError, ValueError) as exc:
-            logger.warning("Verdict evaluation failed for run %s (%s)", run.run_id, type(exc).__name__)
-            return FailedRun(
-                run_id=run.run_id,
-                profile=run.profile,
-                idea=run.idea,
-                error="The Verdict Engine could not complete this run.",
-            )
-        return CompletedRun(run_id=run.run_id, profile=run.profile, idea=run.idea, verdict=card)
+        return await decide(run, request)
 
     async def validate(run: ActiveRun, owner: UUID | None, version: IdeaVersion | None) -> None:
         result = await evaluate(run, version)
@@ -277,6 +287,49 @@ def create_app(
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Could not start a validation run.") from exc
         background.add_task(validate, run, x_run_owner, version)
         return RunAccepted(run_id=run.run_id)
+
+    @api.post("/runs/{run_id}/challenge")
+    async def challenge_run(run_id: UUID, body: ChallengeRequest, x_run_owner: RunOwner = None) -> ChallengeOutcome:
+        if x_run_owner is None:
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sign in to challenge a score.")
+        try:
+            async with httpx.AsyncClient(
+                base_url=profile_url, timeout=2, trust_env=False, transport=profile_transport
+            ) as client:
+                response = await client.get(f"/runs/{run_id}", headers={"X-Run-Owner": str(x_run_owner)})
+                response.raise_for_status()
+                saved = RUN_SCHEMA.validate_json(response.content)
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code == 404:
+                raise HTTPException(status.HTTP_404_NOT_FOUND, "Validation run was not found.") from exc
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Could not load this run.") from exc
+        except (httpx.RequestError, ValueError) as exc:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Could not load this run.") from exc
+        if not isinstance(saved, CompletedRun) or saved.idea is None:
+            raise HTTPException(status.HTTP_409_CONFLICT, "Only a completed run of your own idea can be challenged.")
+
+        version = await load_idea(saved.idea, x_run_owner)
+        card = saved.verdict
+        objection = challenge(body.dimension, version, saved.profile, card.scores, card.evidence, card.challenges)
+        if objection is None:
+            return ChallengeOutcome(message="There was nothing new to challenge for this score. It stands.")
+        if not objection.supported:
+            return ChallengeOutcome(objection=objection, message=objection.critic_note or "The score stands.")
+
+        rerun = ActiveRun(run_id=uuid4(), profile=saved.profile, idea=saved.idea, challenged_run=saved.run_id)
+        request = original_idea_request(rerun, version, card.evidence).model_copy(update={
+            "scores": card.scores, "objections": [*card.challenges, objection],
+        })
+        try:
+            await store_run("POST", "/runs", rerun, x_run_owner)
+            result = await decide(rerun, request)
+            await store_run("PUT", f"/runs/{rerun.run_id}", result, x_run_owner)
+        except (httpx.HTTPError, ValueError) as exc:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Could not save the challenge result.") from exc
+        return ChallengeOutcome(
+            objection=objection, run_id=rerun.run_id,
+            message="The critic accepted the objection. The re-scored verdict is saved as a new run.",
+        )
 
     return api
 

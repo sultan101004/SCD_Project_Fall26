@@ -139,6 +139,8 @@ class Objection(Contract):
     dimension: Dimension
     evidence_ids: list[Label]
     supported: Annotated[bool, Field(strict=True)]
+    claim: Annotated[str, Field(max_length=500)] | None = None
+    critic_note: Annotated[str, Field(max_length=500)] | None = None
 
     @model_validator(mode="after")
     def check_support(self) -> Self:
@@ -237,3 +239,4 @@ class VerdictCard(Contract):
     what_would_make_go: WhatIfResult
     sensitivity: Sensitivity
     versions: Versions
+    challenges: list[Objection] = Field(default_factory=list)

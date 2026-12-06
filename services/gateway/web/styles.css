@@ -223,3 +223,11 @@ a { color: #215f49; text-underline-offset: 3px; }
   .account-menu { gap: 4px; padding-block: 6px; }
   .brand { flex: 0 0 auto; }
 }
+
+.challenge {
+  margin-top: 0.5rem;
+}
+
+.challenge .hint {
+  margin-top: 0.5rem;
+}

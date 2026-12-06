@@ -151,7 +151,7 @@ function renderEvidence(card, original) {
   return references;
 }
 
-function renderDimensions(card, references) {
+function renderDimensions(card, references, challengeable) {
   if (card.scores.every((item) => item.score === null)) {
     byId("score-hint").textContent = "Expand a dimension to see why it has no score yet.";
   } else if (card.score === null) {
@@ -178,9 +178,56 @@ function renderDimensions(card, references) {
       citation.append(link);
       row.append(citation);
     }
+    if (challengeable && item.score !== null) row.append(challengeControl(card, item));
     return row;
   });
   byId("dimension-scores").replaceChildren(...rows);
+}
+
+function challengeControl(card, item) {
+  const control = element("div", undefined, "challenge");
+  const button = element("button", "Challenge this score", "secondary");
+  button.type = "button";
+  const result = element("p", undefined, "hint");
+  result.setAttribute("role", "status");
+  result.hidden = true;
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    result.hidden = false;
+    result.textContent = "The skeptic is checking this score against its evidence…";
+    try {
+      const outcome = await request(`/runs/${card.run_id}/challenge`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ dimension: item.dimension }),
+      });
+      result.textContent = outcome.objection?.claim
+        ? `${outcome.objection.claim} ${outcome.objection.critic_note}`
+        : outcome.message;
+      if (outcome.run_id) {
+        result.textContent += " Opening the re-scored run…";
+        await viewSavedRun(outcome.run_id);
+        loadHistory();
+        return;
+      }
+    } catch (error) {
+      result.textContent = error.message;
+    }
+    button.disabled = false;
+  });
+  control.append(button, result);
+  return control;
+}
+
+function renderChallenges(card) {
+  const section = byId("challenges-section");
+  section.hidden = card.challenges.length === 0;
+  const items = card.challenges.map((challenge) => {
+    const verdict = challenge.supported ? "Accepted by the critic" : "Defended";
+    const entry = element("li", `${dimensions[challenge.dimension]} · ${verdict}. ${challenge.claim ?? ""} ${challenge.critic_note ?? ""}`);
+    return entry;
+  });
+  byId("challenges-list").replaceChildren(...items);
 }
 
 function renderSensitivity(card) {
@@ -214,14 +261,14 @@ function renderAlternative(card, comparison) {
   }
 }
 
-function renderCard({ verdict: card, profile, idea }) {
+function renderCard({ verdict: card, profile, idea, challenged_run: challengedRun }) {
   const badge = byId("verdict-badge");
   const [label, tone] = verdicts[card.verdict];
   badge.textContent = label;
   badge.dataset.tone = tone;
   badge.hidden = false;
   byId("run-idea").hidden = !idea;
-  byId("run-idea").textContent = idea ? describeIdea(idea) : "";
+  byId("run-idea").textContent = idea ? `${describeIdea(idea)}${challengedRun ? " · After a challenge" : ""}` : "";
   const estimate = idea?.estimated_hours;
   byId("run-profile").textContent = estimate == null
     ? describeProfile(profile)
@@ -253,7 +300,8 @@ function renderCard({ verdict: card, profile, idea }) {
   review.hidden = !note;
   review.textContent = note ? `Your review · ${note}` : "";
   renderAlternative(card, idea?.alternative_review);
-  renderDimensions(card, renderEvidence(card, Boolean(idea)));
+  renderDimensions(card, renderEvidence(card, Boolean(idea)), Boolean(idea));
+  renderChallenges(card);
   renderSensitivity(card);
 
   const preview = card.what_would_make_go.changes[0];

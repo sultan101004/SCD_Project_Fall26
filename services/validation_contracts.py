@@ -7,7 +7,9 @@ from pydantic import Field, HttpUrl
 
 from services.verdict.contracts import (
     Contract,
+    Dimension,
     Hours,
+    Objection,
     Percent,
     Profile,
     Verdict,
@@ -88,6 +90,7 @@ class RunAccepted(Contract):
 class RunInputs(RunAccepted):
     profile: Profile
     idea: RunIdea | None = None
+    challenged_run: UUID | None = None
 
 
 class ActiveRun(RunInputs):
@@ -118,6 +121,16 @@ class RunSummary(RunInputs):
 class RunHistory(Contract):
     runs: list[RunSummary]
     next_before: UUID | None = None
+
+
+class ChallengeRequest(Contract):
+    dimension: Dimension
+
+
+class ChallengeOutcome(Contract):
+    objection: Objection | None = None
+    run_id: UUID | None = None
+    message: str
 
 
 class Readiness(Contract):

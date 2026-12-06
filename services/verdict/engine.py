@@ -319,4 +319,5 @@ def evaluate(request: VerdictRequest, rules: Rules) -> VerdictCard:
         versions=Versions(
             engine=rules.version, rubrics=request.rubric_set_version, profile_weights=rules.profile_weights_version
         ),
+        challenges=request.objections,
     )

@@ -22,6 +22,8 @@ from services.auth_contracts import (
     Registration,
 )
 from services.validation_contracts import (
+    ChallengeOutcome,
+    ChallengeRequest,
     ExampleIdea,
     IdeaDraft,
     IdeaEdit,
@@ -94,6 +96,8 @@ def create_app(
                 raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail) from exc
             if exc.response.status_code == 409 and path == "/auth/register":
                 raise HTTPException(status.HTTP_409_CONFLICT, "An account already uses this email address.") from exc
+            if exc.response.status_code == 409 and path.endswith("/challenge"):
+                raise HTTPException(status.HTTP_409_CONFLICT, "Only a completed run of your own idea can be challenged.") from exc
             if exc.response.status_code == 409 and path.startswith("/ideas/"):
                 raise HTTPException(status.HTTP_409_CONFLICT, "Reload the latest version before editing.") from exc
             if exc.response.status_code == 503:
@@ -291,6 +295,20 @@ def create_app(
             f"/runs/{run_id}",
             TypeAdapter[ValidationRun](ValidationRun),
             headers=await run_headers(token),
+        )
+
+    @api.post("/runs/{run_id}/challenge")
+    async def challenge_run(
+        run_id: UUID, body: ChallengeRequest, request: Request, token: SessionCookie = None
+    ) -> ChallengeOutcome:
+        require_same_origin(request)
+        return await forward(
+            orchestrator,
+            "POST",
+            f"/runs/{run_id}/challenge",
+            TypeAdapter(ChallengeOutcome),
+            body.model_dump(mode="json"),
+            await idea_headers(token),
         )
 
     @api.get("/runs")
