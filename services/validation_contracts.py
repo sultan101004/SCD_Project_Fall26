@@ -44,6 +44,17 @@ class AlternativeReview(Contract):
     note: Annotated[str, Field(min_length=1, max_length=500)]
 
 
+class WhatIfOrigin(Contract):
+    """The proposed change from an earlier verdict that this version was written to test."""
+
+    run_id: UUID
+    from_version: VersionNumber
+    dimension: Dimension
+    change: Annotated[str, Field(max_length=500)]
+    projected_score: Percent
+    projected_verdict: Verdict
+
+
 class IdeaDraft(Contract):
     title: Annotated[str, Field(min_length=1, max_length=120)]
     problem: Annotated[str, Field(min_length=1, max_length=1500)]
@@ -51,6 +62,7 @@ class IdeaDraft(Contract):
     build_tasks: Annotated[list[BuildTask], Field(max_length=20)] = Field(default_factory=list)
     risk_review: RiskReview | None = None
     alternative_review: AlternativeReview | None = None
+    whatif: WhatIfOrigin | None = None
 
     @property
     def estimated_hours(self) -> float | None:
@@ -77,6 +89,17 @@ class RunIdea(IdeaVersionRef):
     estimated_hours: Hours | None = None
     risk_review: RiskReview | None = None
     alternative_review: AlternativeReview | None = None
+    whatif: WhatIfOrigin | None = None
+
+
+class WhatIfApply(IdeaEdit):
+    run_id: UUID
+    change_index: Annotated[int, Field(strict=True, ge=0, le=9)] = 0
+
+
+class WhatIfApplied(Contract):
+    idea: IdeaVersion
+    run_id: UUID
 
 
 class ValidationRequest(Profile):

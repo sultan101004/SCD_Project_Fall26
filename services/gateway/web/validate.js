@@ -1,6 +1,6 @@
 import { accountReady } from "./auth.js";
 import { byId, element, request } from "./dom.js";
-import { initializeIdeas, selectedIdea } from "./ideas.js";
+import { initializeIdeas, selectedIdea, startWhatIf } from "./ideas.js";
 
 const form = byId("profile");
 const fields = byId("profile-fields");
@@ -261,7 +261,7 @@ function renderAlternative(card, comparison) {
   }
 }
 
-function renderCard({ verdict: card, profile, idea, challenged_run: challengedRun }) {
+function renderCard({ run_id: runId, verdict: card, profile, idea, challenged_run: challengedRun }) {
   const badge = byId("verdict-badge");
   const [label, tone] = verdicts[card.verdict];
   badge.textContent = label;
@@ -304,12 +304,24 @@ function renderCard({ verdict: card, profile, idea, challenged_run: challengedRu
   renderChallenges(card);
   renderSensitivity(card);
 
+  const origin = idea?.whatif;
+  const note = byId("run-whatif");
+  note.hidden = !origin;
+  note.textContent = origin
+    ? `Applied from version ${origin.from_version} · ${origin.change} Projected ${formatter.format(origin.projected_score)} / 100 (${verdicts[origin.projected_verdict][0]}), `
+      + `actual ${card.score === null ? "no combined score" : `${formatter.format(card.score)} / 100`} (${verdicts[card.verdict][0]}).`
+    : "";
   const preview = card.what_would_make_go.changes[0];
   const advice = preview
     ? `${preview.change} The preview gives ${formatter.format(preview.new_score)} / 100 and ${preview.stability.toLowerCase()} GO.`
     : card.what_would_make_go.next_step;
   byId("what-if").hidden = !advice;
   byId("what-if-text").textContent = advice ?? "";
+  const apply = byId("apply-what-if");
+  apply.hidden = !(preview && idea);
+  apply.onclick = () => startWhatIf({
+    ideaId: idea.idea_id, version: idea.version, runId, changeIndex: 0, change: preview.change,
+  });
   byId("verdict-card").hidden = false;
   byId("verdict-title").focus();
 }
@@ -351,6 +363,19 @@ async function saveProfile(profile) {
   }
 }
 
+async function awaitRun(runId) {
+  for (let attempt = 0; attempt < 75; attempt += 1) {
+    const run = await request(`/runs/${runId}`, { cache: "no-store" });
+    if (run.status === "completed") {
+      renderCard(run);
+      return;
+    }
+    if (run.status === "failed") throw new Error(run.error);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+  }
+  throw new Error("This run is taking longer than expected. Try running validation again.");
+}
+
 async function runValidation(profile, idea) {
   byId("verdict-badge").hidden = true;
   byId("verdict-card").hidden = true;
@@ -363,16 +388,7 @@ async function runValidation(profile, idea) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(idea ? { ...profile, idea: { idea_id: idea.idea_id, version: idea.version } } : profile),
     });
-    for (let attempt = 0; attempt < 75; attempt += 1) {
-      const run = await request(`/runs/${runId}`, { cache: "no-store" });
-      if (run.status === "completed") {
-        renderCard(run);
-        return;
-      }
-      if (run.status === "failed") throw new Error(run.error);
-      await new Promise((resolve) => setTimeout(resolve, 400));
-    }
-    throw new Error("This run is taking longer than expected. Try running validation again.");
+    await awaitRun(runId);
   } catch (error) {
     byId("empty-state").hidden = false;
     showError(error.message);
@@ -438,6 +454,23 @@ form.addEventListener("submit", async (event) => {
 });
 
 historyMore.addEventListener("click", () => loadHistory(true));
+document.addEventListener("whatif-applied", async ({ detail }) => {
+  byId("verdict-badge").hidden = true;
+  byId("verdict-card").hidden = true;
+  byId("empty-state").hidden = true;
+  showError("");
+  byId("run-status").textContent = "Scoring the new version…";
+  byId("run-status").hidden = false;
+  try {
+    await awaitRun(detail.runId);
+  } catch (error) {
+    byId("empty-state").hidden = false;
+    showError(error.message);
+  } finally {
+    byId("run-status").hidden = true;
+    loadHistory();
+  }
+});
 accountReady.then((account) => {
   if (!account) return;
   historyPanel.hidden = false;

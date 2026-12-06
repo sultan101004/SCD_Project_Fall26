@@ -149,7 +149,7 @@ def test_idea_versions_are_private_and_original_runs_abstain() -> None:
             first_run = (await author.get(first_url)).json()
             assert first_run["idea"] == {
                 "idea_id": idea_id, "version": 1, "title": draft["title"],
-                "estimated_hours": None, "risk_review": None, "alternative_review": None,
+                "estimated_hours": None, "risk_review": None, "alternative_review": None, "whatif": None,
             }
             card = first_run["verdict"]
             assert (card["verdict"], card["score"], card["independent_sources"]) == ("INSUFFICIENT_EVIDENCE", None, 0)

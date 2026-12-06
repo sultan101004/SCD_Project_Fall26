@@ -33,6 +33,8 @@ from services.validation_contracts import (
     RunHistory,
     ValidationRequest,
     ValidationRun,
+    WhatIfApplied,
+    WhatIfApply,
 )
 from services.verdict.contracts import Profile
 
@@ -54,6 +56,12 @@ def require_same_origin(request: Request) -> None:
     origin = request.headers.get("Origin")
     if origin is not None and origin != f"{request.url.scheme}://{request.url.netloc}":
         raise HTTPException(status.HTTP_403_FORBIDDEN, "This action must come from the application.")
+
+
+def require_no_whatif(idea: IdeaDraft) -> None:
+    # The origin of a what-if version is recorded by the orchestrator from a saved verdict, never by the client.
+    if idea.whatif is not None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Apply a proposed change from a verdict card.")
 
 
 def create_app(
@@ -96,6 +104,13 @@ def create_app(
                 raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail) from exc
             if exc.response.status_code == 409 and path == "/auth/register":
                 raise HTTPException(status.HTTP_409_CONFLICT, "An account already uses this email address.") from exc
+            if exc.response.status_code == 422 and path.endswith("/whatif"):
+                problem = exc.response.json() if exc.response.content else {}
+                reason = problem.get("detail") if isinstance(problem, dict) else None
+                raise HTTPException(
+                    status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    reason if isinstance(reason, str) else "Change the idea so it addresses the proposal.",
+                ) from exc
             if exc.response.status_code == 409 and path.endswith("/challenge"):
                 raise HTTPException(status.HTTP_409_CONFLICT, "Only a completed run of your own idea can be challenged.") from exc
             if exc.response.status_code == 409 and path.startswith("/ideas/"):
@@ -240,6 +255,7 @@ def create_app(
     @api.post("/ideas", status_code=status.HTTP_201_CREATED)
     async def create_idea(idea: IdeaDraft, request: Request, token: SessionCookie = None) -> IdeaVersion:
         require_same_origin(request)
+        require_no_whatif(idea)
         return await forward(
             profiles, "POST", "/ideas", TypeAdapter(IdeaVersion), idea.model_dump(mode="json"), await idea_headers(token)
         )
@@ -260,12 +276,28 @@ def create_app(
     @api.post("/ideas/{idea_id}/versions", status_code=status.HTTP_201_CREATED)
     async def edit_idea(idea_id: UUID, idea: IdeaEdit, request: Request, token: SessionCookie = None) -> IdeaVersion:
         require_same_origin(request)
+        require_no_whatif(idea)
         return await forward(
             profiles,
             "POST",
             f"/ideas/{idea_id}/versions",
             TypeAdapter(IdeaVersion),
             idea.model_dump(mode="json", exclude_unset=True),
+            await idea_headers(token),
+        )
+
+    @api.post("/ideas/{idea_id}/whatif", status_code=status.HTTP_201_CREATED)
+    async def apply_whatif(
+        idea_id: UUID, body: WhatIfApply, request: Request, token: SessionCookie = None
+    ) -> WhatIfApplied:
+        require_same_origin(request)
+        require_no_whatif(body)
+        return await forward(
+            orchestrator,
+            "POST",
+            f"/ideas/{idea_id}/whatif",
+            TypeAdapter(WhatIfApplied),
+            body.model_dump(mode="json", exclude_unset=True),
             await idea_headers(token),
         )
 

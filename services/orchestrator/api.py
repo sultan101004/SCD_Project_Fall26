@@ -36,6 +36,9 @@ from services.validation_contracts import (
     TerminalRun,
     ValidationRequest,
     ValidationRun,
+    WhatIfApplied,
+    WhatIfApply,
+    WhatIfOrigin,
 )
 from services.verdict.contracts import (
     Dimension,
@@ -264,47 +267,106 @@ def create_app(
             default_profile=example.profile,
         )
 
+    def run_idea(version: IdeaVersion) -> RunIdea:
+        return RunIdea(
+            idea_id=version.idea_id,
+            version=version.version,
+            title=version.title,
+            estimated_hours=version.estimated_hours,
+            risk_review=version.risk_review,
+            alternative_review=version.alternative_review,
+            whatif=version.whatif,
+        )
+
+    async def launch(
+        profile: Profile, version: IdeaVersion | None, owner: UUID | None, background: BackgroundTasks
+    ) -> RunAccepted:
+        run = ActiveRun(
+            run_id=uuid4(), profile=profile, idea=run_idea(version) if version is not None else None
+        )
+        try:
+            await store_run("POST", "/runs", run, owner)
+        except (httpx.HTTPError, ValueError) as exc:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Could not start a validation run.") from exc
+        background.add_task(validate, run, owner, version)
+        return RunAccepted(run_id=run.run_id)
+
     @api.post("/validate", status_code=status.HTTP_202_ACCEPTED)
     async def start_run(
         submission: ValidationRequest, background: BackgroundTasks, x_run_owner: RunOwner = None
     ) -> RunAccepted:
         version = await load_idea(submission.idea, x_run_owner) if submission.idea is not None else None
-        idea = None
-        if version is not None:
-            idea = RunIdea(
-                idea_id=version.idea_id,
-                version=version.version,
-                title=version.title,
-                estimated_hours=version.estimated_hours,
-                risk_review=version.risk_review,
-                alternative_review=version.alternative_review,
-            )
         profile = Profile(goal=submission.goal, available_hours=submission.available_hours)
-        run = ActiveRun(run_id=uuid4(), profile=profile, idea=idea)
-        try:
-            await store_run("POST", "/runs", run, x_run_owner)
-        except (httpx.HTTPError, ValueError) as exc:
-            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Could not start a validation run.") from exc
-        background.add_task(validate, run, x_run_owner, version)
-        return RunAccepted(run_id=run.run_id)
+        return await launch(profile, version, x_run_owner, background)
 
-    @api.post("/runs/{run_id}/challenge")
-    async def challenge_run(run_id: UUID, body: ChallengeRequest, x_run_owner: RunOwner = None) -> ChallengeOutcome:
-        if x_run_owner is None:
-            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sign in to challenge a score.")
+    async def load_run(run_id: UUID, owner: UUID) -> ValidationRun:
         try:
             async with httpx.AsyncClient(
                 base_url=profile_url, timeout=2, trust_env=False, transport=profile_transport
             ) as client:
-                response = await client.get(f"/runs/{run_id}", headers={"X-Run-Owner": str(x_run_owner)})
+                response = await client.get(f"/runs/{run_id}", headers={"X-Run-Owner": str(owner)})
                 response.raise_for_status()
-                saved = RUN_SCHEMA.validate_json(response.content)
+                return RUN_SCHEMA.validate_json(response.content)
         except httpx.HTTPStatusError as exc:
             if exc.response.status_code == 404:
                 raise HTTPException(status.HTTP_404_NOT_FOUND, "Validation run was not found.") from exc
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Could not load this run.") from exc
         except (httpx.RequestError, ValueError) as exc:
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Could not load this run.") from exc
+
+    @api.post("/ideas/{idea_id}/whatif", status_code=status.HTTP_201_CREATED)
+    async def apply_whatif(
+        idea_id: UUID, body: WhatIfApply, background: BackgroundTasks, x_run_owner: RunOwner = None
+    ) -> WhatIfApplied:
+        if x_run_owner is None:
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sign in to apply a change.")
+        saved = await load_run(body.run_id, x_run_owner)
+        if not isinstance(saved, CompletedRun) or saved.idea is None or (
+            saved.idea.idea_id, saved.idea.version
+        ) != (idea_id, body.expected_version):
+            raise HTTPException(
+                status.HTTP_409_CONFLICT, "Apply a change from a completed run of the version you are editing."
+            )
+        changes = saved.verdict.what_would_make_go.changes
+        if body.change_index >= len(changes):
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "That proposed change does not exist.")
+        change = changes[body.change_index]
+        current = await load_idea(IdeaVersionRef(idea_id=idea_id, version=body.expected_version), x_run_owner)
+        scope = ("title", "problem", "target_users", "build_tasks", "risk_review", "alternative_review")
+        if all(getattr(current, field) == getattr(body, field) for field in scope):
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT, "Change the idea so it addresses the proposal, then apply it."
+            )
+        origin = WhatIfOrigin(
+            run_id=body.run_id, from_version=body.expected_version, dimension=change.dimension, change=change.change,
+            projected_score=change.new_score, projected_verdict=change.new_verdict,
+        )
+        edit = body.model_dump(mode="json", exclude={"run_id", "change_index", "whatif"})
+        try:
+            async with httpx.AsyncClient(
+                base_url=profile_url, timeout=2, trust_env=False, transport=profile_transport
+            ) as client:
+                response = await client.post(
+                    f"/ideas/{idea_id}/versions",
+                    json=edit | {"whatif": origin.model_dump(mode="json")},
+                    headers={"X-Run-Owner": str(x_run_owner)},
+                )
+                response.raise_for_status()
+                version = IdeaVersion.model_validate_json(response.content)
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code in (404, 409):
+                raise HTTPException(exc.response.status_code, "Reload the latest version before editing.") from exc
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Could not save the new version.") from exc
+        except (httpx.RequestError, ValueError) as exc:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Could not save the new version.") from exc
+        started = await launch(saved.profile, version, x_run_owner, background)
+        return WhatIfApplied(idea=version, run_id=started.run_id)
+
+    @api.post("/runs/{run_id}/challenge")
+    async def challenge_run(run_id: UUID, body: ChallengeRequest, x_run_owner: RunOwner = None) -> ChallengeOutcome:
+        if x_run_owner is None:
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sign in to challenge a score.")
+        saved = await load_run(run_id, x_run_owner)
         if not isinstance(saved, CompletedRun) or saved.idea is None:
             raise HTTPException(status.HTTP_409_CONFLICT, "Only a completed run of your own idea can be challenged.")
 

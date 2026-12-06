@@ -25,16 +25,18 @@ def insert_version(cursor: Cursor[IdeaVersion], idea_id: UUID, version: int, dra
     cursor.execute(
         """
         INSERT INTO idea_versions (
-            idea_id, version, title, problem, target_users, build_tasks, risk_review, alternative_review
+            idea_id, version, title, problem, target_users, build_tasks, risk_review, alternative_review, whatif
         )
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
-        RETURNING idea_id, version, title, problem, target_users, build_tasks, risk_review, alternative_review, created_at
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+        RETURNING idea_id, version, title, problem, target_users, build_tasks, risk_review, alternative_review,
+                  whatif, created_at
         """,
         (
             idea_id, version, draft.title, draft.problem, draft.target_users,
             Jsonb([task.model_dump(mode="json") for task in draft.build_tasks]),
             Jsonb(draft.risk_review.model_dump(mode="json")) if draft.risk_review is not None else None,
             Jsonb(draft.alternative_review.model_dump(mode="json")) if draft.alternative_review is not None else None,
+            Jsonb(draft.whatif.model_dump(mode="json")) if draft.whatif is not None else None,
         ),
     )
     result = cursor.fetchone()
@@ -53,7 +55,11 @@ def prepare_edit(draft: IdeaEdit, current: IdeaVersion) -> tuple[IdeaEdit, bool]
         draft = draft.model_copy(update={"risk_review": current.risk_review})
     if same_scope and "alternative_review" not in draft.model_fields_set:
         draft = draft.model_copy(update={"alternative_review": current.alternative_review})
-    same_reviews = current.risk_review == draft.risk_review and current.alternative_review == draft.alternative_review
+    same_reviews = (
+        current.risk_review == draft.risk_review
+        and current.alternative_review == draft.alternative_review
+        and current.whatif == draft.whatif
+    )
     return draft, same_scope and same_reviews
 
 
@@ -81,7 +87,7 @@ class IdeaRepository:
             cursor.execute(
                 """
                 SELECT idea_id, version, title, problem, target_users, build_tasks,
-                       risk_review, alternative_review, created_at
+                       risk_review, alternative_review, whatif, created_at
                 FROM idea_versions WHERE idea_id = %s ORDER BY version DESC LIMIT 1
                 """,
                 (idea_id,),
@@ -102,11 +108,11 @@ class IdeaRepository:
                 """
                 SELECT recent.idea_id, recent.version, recent.title, recent.problem,
                        recent.target_users, recent.build_tasks, recent.risk_review,
-                       recent.alternative_review, recent.created_at
+                       recent.alternative_review, recent.whatif, recent.created_at
                 FROM student_ideas AS ideas
                 CROSS JOIN LATERAL (
                     SELECT idea_id, version, title, problem, target_users, build_tasks,
-                           risk_review, alternative_review, created_at
+                           risk_review, alternative_review, whatif, created_at
                     FROM idea_versions WHERE idea_id = ideas.idea_id ORDER BY version DESC LIMIT 1
                 ) AS recent
                 WHERE ideas.account_id = %s ORDER BY recent.created_at DESC, recent.idea_id DESC
@@ -120,7 +126,7 @@ class IdeaRepository:
             cursor.execute(
                 """
                 SELECT idea_id, version, title, problem, target_users, build_tasks,
-                       risk_review, alternative_review, created_at
+                       risk_review, alternative_review, whatif, created_at
                 FROM idea_versions JOIN student_ideas USING (idea_id)
                 WHERE idea_id = %s AND account_id = %s ORDER BY version DESC
                 """,
@@ -133,7 +139,7 @@ class IdeaRepository:
             cursor.execute(
                 """
                 SELECT idea_id, version, title, problem, target_users, build_tasks,
-                       risk_review, alternative_review, created_at
+                       risk_review, alternative_review, whatif, created_at
                 FROM idea_versions JOIN student_ideas USING (idea_id)
                 WHERE idea_id = %s AND account_id = %s AND version = %s
                 """,

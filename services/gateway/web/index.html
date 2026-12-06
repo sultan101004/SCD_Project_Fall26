@@ -115,6 +115,7 @@
           <ul class="checks" id="gate-checks"></ul>
           <p class="hint review-summary" id="run-risk-review" hidden></p>
           <p class="hint review-summary" id="run-alternative-review" hidden></p>
+          <p class="hint review-summary" id="run-whatif" hidden></p>
           <details class="detail evidence" id="evidence-section">
             <summary id="evidence-title">Evidence</summary>
             <p id="evidence-summary" class="hint"></p>
@@ -135,6 +136,7 @@
           <div class="what-if" id="what-if" hidden>
             <h3>What could improve the result?</h3>
             <p id="what-if-text"></p>
+            <button class="secondary" id="apply-what-if" type="button" hidden>Apply as a new version</button>
           </div>
         </div>
       </section>
@@ -146,6 +148,7 @@
       <button class="text-button" id="close-idea-dialog" type="button" aria-label="Close">✕</button>
     </div>
     <form id="idea-form">
+      <p class="hint" id="whatif-brief" hidden></p>
       <fieldset id="idea-draft-fields">
         <label for="draft-title">Title</label>
         <input id="draft-title" name="title" maxlength="120" required autofocus>
