@@ -104,7 +104,7 @@ def test_groq_rate_limit_shows_retry_delay_without_the_key() -> None:
 
 
 def test_short_quota_reset_retries_the_same_row(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    source, output, attempted = setup_pilot(tmp_path, monkeypatch, iter((429, 200, 200)))
+    source, output, attempted = setup_pilot(tmp_path, monkeypatch, iter((429, 429, 200, 200)))
     delays: list[int] = []
 
     async def sleep(seconds: int) -> None:
@@ -112,6 +112,6 @@ def test_short_quota_reset_retries_the_same_row(tmp_path: Path, monkeypatch: pyt
 
     monkeypatch.setattr(labels.asyncio, "sleep", sleep)
     asyncio.run(labels.label(source, output, limit=2, wait_for_quota=True))
-    assert delays == [2]
-    assert attempted == ["demand_pain", "demand_pain", "competition"]
+    assert delays == [5, 5]
+    assert attempted == ["demand_pain", "demand_pain", "demand_pain", "competition"]
     assert sum(row["label"] is not None for row in labels.read_rows(output)) == 2

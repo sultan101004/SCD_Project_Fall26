@@ -136,18 +136,21 @@ async def label(
 async def label_judgment(
     completer: Completer, request: ScoreRequest, wait_for_quota: bool,
 ) -> ModelJudgment | None:
-    try:
-        return await judge(completer, request, raise_http_errors=True)
-    except httpx.HTTPStatusError as error:
-        retry_after = error.response.headers.get("retry-after", "")
-        if not wait_for_quota or error.response.status_code != 429 or not retry_after.isdecimal():
-            raise
-        delay = int(retry_after)
-        if delay > 120:
-            raise
-        print(f"Groq quota reached. Waiting {delay + 1} seconds and retrying this row.", flush=True)
-        await asyncio.sleep(delay + 1)
-        return await judge(completer, request, raise_http_errors=True)
+    remaining_waits = 6 if wait_for_quota else 0
+    while True:
+        try:
+            return await judge(completer, request, raise_http_errors=True)
+        except httpx.HTTPStatusError as error:
+            retry_after = error.response.headers.get("retry-after", "")
+            if not remaining_waits or error.response.status_code != 429 or not retry_after.isdecimal():
+                raise
+            delay = int(retry_after)
+            if delay > 120:
+                raise
+            delay = max(delay + 1, 5)
+            remaining_waits -= 1
+            print(f"Groq quota reached. Waiting {delay} seconds before retrying this row.", flush=True)
+            await asyncio.sleep(delay)
 
 
 def export(source: Path, output: Path, review: bool) -> None:
@@ -195,7 +198,7 @@ def main() -> None:
     parser.add_argument("output", type=Path)
     parser.add_argument("--limit", type=int, help="Maximum unlabelled rows to attempt in this run")
     parser.add_argument("--prompt-groq-key", action="store_true", help="Enter and check a Groq key for this run")
-    parser.add_argument("--wait-for-quota", action="store_true", help="Retry each row once after a short Groq quota reset")
+    parser.add_argument("--wait-for-quota", action="store_true", help="Wait through short Groq quota resets")
     args = parser.parse_args()
     if args.limit is not None and (args.command != "label" or args.limit < 1):
         parser.error("--limit requires the label command and a positive number")

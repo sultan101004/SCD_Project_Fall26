@@ -13,7 +13,7 @@ SCORER_HOSTED_POLICY=groq-free-confirmed .venv/bin/python -m training.labels lab
   training/data/train.jsonl training/data/train-labelled.jsonl --limit 1 --prompt-groq-key
 ```
 
-Once the first score is saved, rerun the last command with `--limit 5` to try the remaining dimensions for that idea. Check the labels and their cited cards before scaling up. Each accepted judgment is saved immediately. Use `--wait-for-quota` to retry a row once after a short reset. For longer resets, wait for the reported time and rerun with the same input and output. [Groq Free plan limits](https://console.groq.com/docs/rate-limits)
+Once the first score is saved, rerun the last command with `--limit 5` to try the remaining dimensions for that idea. Check the labels and their cited cards before scaling up. Each accepted judgment is saved immediately. Use `--wait-for-quota` to retry a row after short resets. For longer resets, wait for the reported time and rerun with the same input and output. [Groq Free plan limits](https://console.groq.com/docs/rate-limits)
 
 Hosted scoring is disabled by default, even with `GROQ_API_KEY` set. To opt in, verify the workspace is Free, then configure the fixed Tools relay. Only Tools receives the Groq key. Tools and the scorer share an internal relay credential; do not add it to Git. The web app still requires one explicit hosted approval per run. Use the local model or rules path if you cannot verify the workspace plan.
 
