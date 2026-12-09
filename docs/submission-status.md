@@ -13,6 +13,7 @@
 - Saved Validate runs include the exact Verdict Engine request. New original-idea runs also store the idea, retrieved evidence and any accepted hosted judgments. Live Compose replays reproduced both worked-example cards and regenerated the recorded upstream scores and exact verdict for a saved original idea. [Worked examples](../eval/results/verdict-replay.json) and [original-idea replay](evidence/live-hybrid-and-replay.png)
 - Hosted scoring requires run-level approval and follows a configurable cap of up to six calls. An operator can set a quoted cost estimate. The rules path stays available for runs without hosted scoring.
 - A local Jenkins controller ran the gateway verification stage. Build #1 produced the expected failure when pointed at a closed port. Build #2 passed both worked examples against the Compose gateway. [Failure](evidence/jenkins-gateway-failure.png) and [success](evidence/jenkins-gateway-success.png)
+- Jenkins also ran the nightly retrieval stage manually against both Kubernetes namespaces. The snapshot deployment passed at 60% precision@5. The expanded corpus returned 17.6% against the original relevance labels and failed the gate. New corpus cards require separate relevance review. [Results](../eval/results/retrieval-jenkins.json), [failure](evidence/jenkins-nightly-failure.png), and [success](evidence/jenkins-nightly-success.png)
 - All six model rubrics contain anchors and worked examples from 0 to 5. The scorer includes the relevant rubric in each request. [Rubrics](../rubrics/) and [Groq and Colab setup](../training/README.md)
 - The Groq Free CLI pilot saved a demand-and-pain judgment from GPT-OSS 120B with a valid evidence citation. [Pilot capture](evidence/groq-free-first-label.png)
 - The Compose Redis smoke check observed cold misses followed by hits for the same search and verdict inputs. A changed profile missed the verdict cache and produced the expected NO-GO. Kubernetes manifests include the Redis deployment and scoped network rules. [Cache smoke check](../.github/scripts/smoke_cache.py)
@@ -37,7 +38,7 @@
 ## Open requirements
 
 - Collect at least 300 accepted training labels and 60 student-checked held-out labels. Train the LoRA model on a CUDA runner, serve it, and compare base, tuned, and hosted scorers. Verify the live hosted fallback and record a measured failure case.
-- Verify the Jenkins publication, cluster rollout, and scheduled evaluation with the registry credential and test-cluster kubeconfig.
+- Verify the automatic Jenkins timer and a credentialed registry publication and deployment after merge.
 - Review the 25 draft retrieval judgments and independently label a verdict holdout for threshold calibration. Run the live Product Hunt connector with its developer token.
 - Check the contribution record against both members' records, add both signatures, and submit through GCR.
 

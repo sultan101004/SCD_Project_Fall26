@@ -89,6 +89,8 @@ def diagram() -> Drawing:
 def main() -> None:
     keyword = json.loads((RESULTS / "retrieval-keyword.json").read_text(encoding="utf-8"))
     hybrid = json.loads((RESULTS / "retrieval-hybrid.json").read_text(encoding="utf-8"))
+    nightly = json.loads((RESULTS / "retrieval-jenkins.json").read_text(encoding="utf-8"))
+    snapshot, expanded = nightly["idea-completion"], nightly["idea-validator"]
     sections = heading("CS4032 SOFTWARE CONSTRUCTION AND DEVELOPMENT", "Idea Generator with Go / No-Go")
     sections += [
         paragraph("Semester project report · 10 December 2026", "caption"),
@@ -157,9 +159,12 @@ def main() -> None:
                   "Kubernetes manifests. The Minikube test used Kubernetes 1.32 with Calico and persistent volumes. "
                   "The tool service reached GitHub while the gateway egress probe timed out. An unavailable image "
                   "failed to roll out, and Kubernetes restored the Verdict Engine with one replica remaining healthy."),
-        paragraph("A local Jenkins controller ran gateway verification twice. Build #1 received a connection refusal "
-                  "on a deliberately closed port. Build #2 passed both verdict cases against the live Compose "
-                  "gateway. The Jenkins registry release, cluster rollout and nightly evaluation await a full run."),
+        paragraph("A local Jenkins controller ran the gateway checks and exercised the nightly retrieval stage "
+                  f"against two Kubernetes namespaces. The {snapshot['observed_card_count']:,}-card snapshot passed "
+                  f"at {snapshot['metrics']['precision_at_5']:.0%} precision@5. The expanded "
+                  f"{expanded['observed_card_count']:,}-card corpus reached "
+                  f"{expanded['metrics']['precision_at_5']:.1%} against the original labels, triggering the drift gate. "
+                  "The Jenkins registry release and cluster rollout await a full run."),
         PageBreak(),
     ]
     sections += heading("SCORER HANDOFF", "Training and evaluation status")
@@ -248,15 +253,15 @@ def main() -> None:
                       paragraph("Figure 14. GitHub Actions failed on the read-only report path.", "caption")]
     github_success = [screenshot("github-actions-success.png", 81 * mm, 52 * mm),
                       paragraph("Figure 15. The corrected GitHub Actions run passed.", "caption")]
-    jenkins_failure = [screenshot("jenkins-gateway-failure.png", 81 * mm, 90 * mm),
-                       paragraph("Figure 16. Jenkins build #1 failed on a closed gateway port.", "caption")]
-    jenkins_success = [screenshot("jenkins-gateway-success.png", 81 * mm, 90 * mm),
-                       paragraph("Figure 17. Jenkins build #2 passed both live verdict cases.", "caption")]
+    jenkins_failure = [screenshot("jenkins-nightly-failure.png", 81 * mm, 90 * mm),
+                       paragraph("Figure 16. Jenkins build #2 failed the drift gate on the expanded corpus.", "caption")]
+    jenkins_success = [screenshot("jenkins-nightly-success.png", 81 * mm, 90 * mm),
+                       paragraph("Figure 17. Jenkins build #3 passed retrieval on the snapshot corpus.", "caption")]
     sections.append(Table([[github_failure, github_success], [jenkins_failure, jenkins_success]],
                           colWidths=(85 * mm, 85 * mm), style=[("VALIGN", (0, 0), (-1, -1), "TOP")]))
     sections += [
-        paragraph("The Jenkins captures cover gateway verification. Registry publication, full cluster delivery and "
-                  "nightly evaluation still need a controller run with deployment credentials.", "caption"),
+        paragraph("These builds started the scheduled retrieval stage manually. Jenkins registry publication and "
+                  "full cluster delivery still need a run with deployment credentials.", "caption"),
     ]
 
     def footer(canvas, document) -> None:

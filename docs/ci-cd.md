@@ -35,6 +35,8 @@ To verify an existing test deployment, select **Build with Parameters** and give
 
 On the local controller, build #1 failed with a connection refusal at a deliberately closed gateway port. Build #2 passed both verdict checks against the live Compose gateway. [Failed build](evidence/jenkins-gateway-failure.png) and [successful build](evidence/jenkins-gateway-success.png)
 
+To rerun the scheduled retrieval stage immediately, leave `VERIFY_URL` empty and select `EVALUATION_NAMESPACE`. The controller needs a kubeconfig permitted to read the scout CronJob, create and read retrieval Jobs, and read their pod logs in that namespace. The recorded Jenkins nightly-stage run failed on the expanded corpus and passed on the seeded snapshot. [Build #2](evidence/jenkins-nightly-failure.png), [build #3](evidence/jenkins-nightly-success.png), and [measurements](../eval/results/retrieval-jenkins.json)
+
 ## Inspect operations
 
 Open `/operations` for per-stage counts and mean latencies. The current orchestrator process exposes the counters at `/metrics`. Its logs include JSON records joined by run ID. For Kubernetes use `kubectl -n idea-validator logs deployment/orchestrator` after generating a Discover or Validate result.
