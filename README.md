@@ -66,15 +66,12 @@ The evidence check needs three independent sources across two platforms. Passing
 
 ## Add Product Hunt as a third source
 
-Create a developer token at [producthunt.com/v2/oauth/applications](https://www.producthunt.com/v2/oauth/applications) and keep it out of the repository.
-
 ```sh
-cp .env.example .env     # then set PRODUCT_HUNT_TOKEN
 docker compose up -d --build --wait
-docker compose run --rm scout --source producthunt
+docker compose run --rm --build scout --source producthunt
 ```
 
-The tool service calls the official GraphQL API for ten fixed topics, caches results for 30 minutes and spaces requests out. Only public https product pages are kept. Without a token the service answers 503 and `--source all` skips Product Hunt, so the other sources keep working. Cards from Product Hunt show the source **Product Hunt** in the evidence list.
+The scout reads the official [Product Hunt public Atom feed](https://help.producthunt.com/en/articles/484970-does-product-hunt-have-an-rss-feed) through Tools. Tools checks robots.txt, keeps public launch URLs and descriptions, and caches feed reads for 30 minutes. Set `PRODUCT_HUNT_TOKEN` with a [developer token](https://www.producthunt.com/v2/oauth/applications) to also query ten GraphQL topics. The scout deduplicates launches from both endpoints by their Product Hunt post ID. [Live collection result](eval/results/product-hunt-live.json)
 
 ## Collect many more cards
 
@@ -294,6 +291,6 @@ Kustomize generates the rules ConfigMap from the same JSON as the local service.
 
 Use the [Kubernetes demo walkthrough](docs/demo.md) to rehearse the rubric checks.
 
-The Groq pilot saved its first judgment. Complete the training labels, student review, CUDA fine-tuning, and model comparison. Independently review retrieval and verdict labels for evaluation and calibration. The full Jenkins release and the live Product Hunt connector need credentials. See the [submission status](docs/submission-status.md).
+The Groq pilot saved its first judgment. Complete the evidence-backed training labels, student review, CUDA fine-tuning, and model comparison. Independently review retrieval and verdict labels for evaluation and calibration. See the [submission status](docs/submission-status.md).
 
 See the [AI usage log](docs/ai-usage.md) for the initial implementation record.

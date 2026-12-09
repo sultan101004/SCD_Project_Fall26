@@ -164,14 +164,17 @@ def export(source: Path, output: Path, review: bool) -> None:
         result = ModelJudgment.model_validate(row["label"])
         if not set(result.evidence_ids) <= {card.evidence_id for card in request.evidence}:
             raise ValueError(f"Invalid citation for {row['idea_id']} / {request.dimension}")
-        selected.append({
+        example = {
             "idea_id": row["idea_id"],
             "messages": [
                 {"role": "system", "content": SYSTEM},
                 {"role": "user", "content": build_prompt(request)},
                 {"role": "assistant", "content": result.model_dump_json(exclude={"model"})},
             ],
-        })
+        }
+        if origin := row.get("label_origin"):
+            example["label_origin"] = origin
+        selected.append(example)
     minimum = 60 if review else 300
     if len(selected) < minimum:
         raise SystemExit(f"Need {minimum} {'human-checked' if review else 'labelled training'} rows. Have {len(selected)}.")

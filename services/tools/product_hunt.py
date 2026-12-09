@@ -1,6 +1,8 @@
 import hashlib
+import re
 from typing import Annotated
 from urllib.parse import urlsplit
+from xml.etree import ElementTree
 
 from pydantic import AwareDatetime, BaseModel, Field, HttpUrl
 
@@ -10,6 +12,10 @@ from .github import github_project_key
 from .text import clean_text
 
 PRODUCT_HUNT_API = "https://api.producthunt.com"
+PRODUCT_HUNT_FEED = "https://www.producthunt.com"
+ATOM = "{http://www.w3.org/2005/Atom}"
+ATOM_POST_ID = re.compile(r"tag:www\.producthunt\.com,2005:Post/([1-9][0-9]{0,9})")
+FEED_PARAGRAPH = re.compile(r"<p>(.*?)</p>", re.DOTALL | re.IGNORECASE)
 POSTS_PER_TOPIC = 20
 POST_QUERY = """
 query Posts($topic: String!, $first: Int!) {
@@ -86,3 +92,38 @@ def to_launch(node: PostNode) -> ProductHuntLaunch | None:
         url=HttpUrl(page),
         published_at=node.createdAt,
     )
+
+
+def decode_launch_feed(payload: bytes) -> list[ProductHuntLaunch]:
+    if len(payload) > 256_000:
+        raise ValueError("Product Hunt feed is too large.")
+    xml = payload.decode("utf-8")
+    if "<!DOCTYPE" in xml or "<!ENTITY" in xml:
+        raise ValueError("Product Hunt feed must not contain XML entities or a document type declaration.")
+    try:
+        root = ElementTree.fromstring(xml)
+    except ElementTree.ParseError as exc:
+        raise ValueError("Product Hunt feed is not valid Atom XML.") from exc
+    if root.tag != f"{ATOM}feed":
+        raise ValueError("Expected an Atom feed from Product Hunt.")
+    launches = []
+    for entry in root.findall(f"{ATOM}entry")[:50]:
+        identifier = ATOM_POST_ID.fullmatch(entry.findtext(f"{ATOM}id", ""))
+        link = entry.find(f"{ATOM}link[@rel='alternate']")
+        if identifier is None or link is None:
+            continue
+        page = product_hunt_page(link.get("href", ""))
+        if page is None or not urlsplit(page).path.startswith("/products/"):
+            continue
+        content = FEED_PARAGRAPH.search(entry.findtext(f"{ATOM}content", ""))
+        try:
+            node = PostNode.model_validate({
+                "id": identifier[1], "name": entry.findtext(f"{ATOM}title", "").strip(),
+                "description": content[1] if content else None, "url": page,
+                "createdAt": entry.findtext(f"{ATOM}published", ""),
+            })
+        except ValueError:
+            continue
+        if (launch := to_launch(node)) is not None:
+            launches.append(launch)
+    return launches

@@ -40,8 +40,10 @@ from .product_hunt import (
     POST_QUERY,
     POSTS_PER_TOPIC,
     PRODUCT_HUNT_API,
+    PRODUCT_HUNT_FEED,
     TOPIC_SLUGS,
     PostsResponse,
+    decode_launch_feed,
     to_launch,
 )
 from .robots import RobotsPolicy
@@ -76,6 +78,8 @@ GITHUB = PublicSource(
 
 HN_SEARCH = PublicSource("Hacker News search", HN_SEARCH_API, 0.5, {"Accept": "application/json"})
 PRODUCT_HUNT = PublicSource("Product Hunt", PRODUCT_HUNT_API, 2.0, {"Accept": "application/json"})
+PRODUCT_HUNT_ATOM = PublicSource("Product Hunt public feed", PRODUCT_HUNT_FEED, 2.0, {"Accept": "application/atom+xml"})
+PUBLIC_SOURCES = (HACKER_NEWS, HN_SEARCH, GITHUB, PRODUCT_HUNT, PRODUCT_HUNT_ATOM)
 
 
 APPROVED_PATHS = {
@@ -83,6 +87,7 @@ APPROVED_PATHS = {
     HN_SEARCH.url: re.compile(r"/api/v1/search"),
     GITHUB.url: re.compile(r"/search/repositories"),
     PRODUCT_HUNT.url: re.compile(r"/v2/api/graphql"),
+    PRODUCT_HUNT_ATOM.url: re.compile(r"/feed"),
 }
 
 
@@ -117,12 +122,12 @@ def create_app(
     transport: httpx.AsyncBaseTransport | None = None, product_hunt_token: str | None = None
 ) -> FastAPI:
     api = FastAPI(title="Evidence Tool Layer")
-    locks = {source.url: asyncio.Lock() for source in (HACKER_NEWS, HN_SEARCH, GITHUB, PRODUCT_HUNT)}
+    locks = {source.url: asyncio.Lock() for source in PUBLIC_SOURCES}
     cached: OrderedDict[tuple[str, str, str], tuple[float, bytes]] = OrderedDict()
     next_request_at: dict[str, float] = {}
     backoff_until: dict[str, float] = {}
 
-    sources = (HACKER_NEWS, HN_SEARCH, GITHUB, PRODUCT_HUNT)
+    sources = PUBLIC_SOURCES
     metrics = {source.url: ToolCounters() for source in sources}
     policies: dict[str, tuple[float, RobotsPolicy]] = {}
 
@@ -310,6 +315,18 @@ def create_app(
             raise HTTPException(status.HTTP_502_BAD_GATEWAY, "GitHub returned an invalid repository feed.") from exc
         with track_sanitizer(lambda removed: count_sanitized(GITHUB, removed)):
             return [repository for item in result.items if (repository := to_repository(item)) is not None]
+
+    @api.get("/producthunt/feed")
+    async def product_hunt_feed(response: Response) -> list[ProductHuntLaunch]:
+        payload = await fetch(
+            PRODUCT_HUNT_ATOM, "/feed", ttl=1800, response=response, params={"category": "undefined"},
+        )
+        response.headers["X-Product-Hunt-Topics"] = "enabled" if product_hunt_token else "disabled"
+        try:
+            with track_sanitizer(lambda removed: count_sanitized(PRODUCT_HUNT_ATOM, removed)):
+                return decode_launch_feed(payload)
+        except ValueError as exc:
+            raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Product Hunt returned an invalid Atom feed.") from exc
 
     @api.get("/producthunt/posts/{topic}")
     async def product_hunt_posts(topic: ProductHuntTopic, response: Response) -> list[ProductHuntLaunch]:

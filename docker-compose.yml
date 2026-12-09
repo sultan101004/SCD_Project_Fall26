@@ -226,7 +226,7 @@ services:
       context: .
       dockerfile: services/tools/Dockerfile
     environment:
-      # Optional. Without a token the scout skips Product Hunt. Create one at producthunt.com/v2/oauth/applications.
+      # Optional token for GraphQL topics. The official public feed works without it.
       PRODUCT_HUNT_TOKEN: "${PRODUCT_HUNT_TOKEN:-}"
       SCORER_HOSTED_POLICY: "${SCORER_HOSTED_POLICY:-disabled}"
       SCORER_RELAY_TOKEN: "${SCORER_RELAY_TOKEN:-}"

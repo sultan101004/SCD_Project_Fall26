@@ -9,3 +9,4 @@ training/output/
 training/data/*-labelled.jsonl
 training/data/*-messages.jsonl
 training/data/*.lock
+output/synthetic-validation/

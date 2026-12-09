@@ -6,7 +6,7 @@
 
 - Discover and Validate both work in the browser. Discover returns ranked drafts and server-sent progress updates. Validate supports the four checks, six scoring dimensions, challenges, what-if versions, comparisons, and run history.
 - The updated Kubernetes deployment returned the expected result for all four gates using labelled test cases. The 120-hour GO and 60-hour NO-GO also ran through the gateway. In a browser, Discover showed two debate rounds and paused for deep-search approval. [Gate results](evidence/kubernetes-gate-checks.txt), [approval](evidence/kubernetes-discover-approval.png), and [operations](evidence/kubernetes-operations.png)
-- The committed evidence snapshot contains 1,606 public cards from GitHub, Hacker News, and Product Hunt. The Product Hunt records were manually curated from public launch pages. The official connector still needs a live run with a developer token.
+- The committed evidence snapshot contains 1,606 public cards, including six manually curated Product Hunt launches. A separate live run collected 50 unique launches from the official Product Hunt Atom feed through Tools and scout. A repeat kept the PostgreSQL count at 50 and hit the tool cache. GraphQL topic collection remains optional and needs a developer token. [Live collection](../eval/results/product-hunt-live.json)
 - The Minikube test cluster ran the application and both PostgreSQL databases. Validate returned GO at 120 hours and NO-GO at 60 hours. Calico allowed Tools to reach GitHub and blocked the same outbound connection from the gateway. An intentionally unavailable Verdict Engine image failed to roll out while one healthy replica remained. Kubernetes restored the previous image.
 - The 25-query comparison indexed all 1,606 cards with Ollama and PostgreSQL. Hybrid retrieval increased recall@5 from 7.51% to 11.08%, precision@5 from 60.0% to 85.6%, and MRR from 0.76 to 1.00. Both strategies reached 100% hit rate@5. The relevance judgments are draft labels, and the earlier Kubernetes recall used a capped denominator. [Keyword](../eval/results/retrieval-keyword.json), [hybrid](../eval/results/retrieval-hybrid.json), and [drift comparison](../eval/results/retrieval-hybrid-drift.json)
 - The Operations page displays completed and failed step counts and average latency. The orchestrator emits JSON lines with a run ID, workflow, stage, status, and duration. Counts cover the current orchestrator process.
@@ -39,7 +39,7 @@
 
 - Collect at least 300 accepted training labels and 60 student-checked held-out labels. Train the LoRA model on a CUDA runner, serve it, and compare base, tuned, and hosted scorers. Verify the live hosted fallback and record a measured failure case.
 - Verify the automatic Jenkins timer and a credentialed registry publication and deployment after merge.
-- Review the 25 draft retrieval judgments and independently label a verdict holdout for threshold calibration. Run the live Product Hunt connector with its developer token.
+- Review the 25 draft retrieval judgments and independently label a verdict holdout for threshold calibration.
 - Check the contribution record against both members' records, add both signatures, and submit through GCR.
 
 ## Rebuild the report

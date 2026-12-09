@@ -108,3 +108,20 @@ def test_failed_source_does_not_discard_other_source_cards(monkeypatch: pytest.M
     assert {card.card_id for card in cards} == {"hn:100", "gh:321"}
     assert "/hn/items/100" in paths
     assert any(path.startswith("/producthunt/") for path in paths)
+
+
+def test_product_hunt_tokenless_feed_skips_topic_endpoints() -> None:
+    paths = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        paths.append(request.url.path)
+        return httpx.Response(200, json=[{
+            "id": 7, "title": "Planner", "description": "A public feed launch.",
+            "independence_key": "producthunt:public", "project_key": None,
+            "url": "https://www.producthunt.com/products/planner", "published_at": "2026-01-02T03:04:05Z",
+        }], headers={"X-Product-Hunt-Topics": "disabled"})
+
+    with httpx.Client(base_url="http://tools", transport=httpx.MockTransport(respond)) as client:
+        card, = collect_product_hunt(client, datetime.now(UTC))
+    assert card.card_id == "ph:7"
+    assert paths == ["/producthunt/feed"]

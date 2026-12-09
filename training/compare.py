@@ -28,6 +28,8 @@ def checked_holdout(review: Path, training: Path) -> list[dict[str, Any]]:
     for row in source:
         if row.get("split") != "review" or row.get("idea_id") in train_ideas:
             raise ValueError("Every review example must be from a held-out idea, absent from training.")
+        if row.get("label_origin") == "synthetic-rubric-fixture":
+            raise ValueError("Synthetic rubric fixtures cannot serve as human-checked references.")
         request = ScoreRequest.model_validate(row["request"])
         identifier = (row["idea_id"], request.dimension.value)
         if identifier in identifiers:
