@@ -58,7 +58,7 @@ pipeline {
                     sh '''
                         set -eu
                         export SCD_KUBE_NAMESPACE="${EVALUATION_NAMESPACE:-idea-validator}"
-                        image=$(kubectl -n "$SCD_KUBE_NAMESPACE" get cronjob scout -o jsonpath='{.spec.jobTemplate.spec.containers[0].image}')
+                        image=$(kubectl -n "$SCD_KUBE_NAMESPACE" get cronjob scout -o jsonpath='{.spec.jobTemplate.spec.template.spec.containers[0].image}')
                         scripts/cluster-eval.sh "$image"
                     '''
                 }
