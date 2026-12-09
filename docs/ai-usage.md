@@ -181,3 +181,10 @@
 - **Request** — Compare the project with the semester demo rubric and close gaps before the demonstration.
 - **AI contribution** — Integrated bounded Discover debate and deep-search approval, parallel scoring roles, owner-only run traces, evidence coverage and tool counters, Free-plan hosted relay, model-serving and calibration tools, and Kubernetes test scripts. Ran the hard gates on the Kubernetes deployment and captured the browser evidence. Rebuilt the report within the page limit.
 - **Student changes and rationale** — Sultan created a fresh Groq Free key and ran the first real scoring pilot. Student-held-out review and contribution sign-off are pending.
+
+## 2026-12-10 · Live collection and release rehearsal
+
+- **Tool** — Codex
+- **Request** — Finish the remaining training, calibration, collection, and delivery work.
+- **AI contribution** — Added and ran the official Product Hunt public feed collector, exercised a credentialed local Jenkins release, and generated synthetic label and calibration fixtures with explicit provenance. Updated the report with original terminal captures.
+- **Student review** — The fixture checks are automated. No student judgment or reviewer identity was assigned.

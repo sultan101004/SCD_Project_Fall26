@@ -2,6 +2,17 @@
 
 `data/train.jsonl` contains 384 draft scoring requests across 64 benchmark ideas. `data/review.jsonl` contains 72 requests across 12 separate ideas. Both use public evidence from the committed snapshot and start with empty labels.
 
+## Exercise the pipeline with synthetic fixtures
+
+```sh
+.venv/bin/python -m eval.synthetic_validation output/synthetic-validation
+.venv/bin/python -m training.labels export-train \
+  output/synthetic-validation/synthetic-train.jsonl \
+  output/synthetic-validation/synthetic-train-messages.jsonl
+```
+
+This exports 300 synthetic fixture labels with explicit provenance and checks 60 other example rows against schema, citation and rubric anchors. They reuse the published rubric examples and have empty human-review fields. The fixture verdict runner tests separate authored tuning and holdout scenarios. Use these outputs for pipeline checks. The real comparison requires student-checked public-evidence labels.
+
 ## Run a six-score hosted pilot
 
 Create an API key in [GroqCloud](https://console.groq.com/keys) and keep the workspace on the Free plan. The pilot uses Groq's hosted `openai/gpt-oss-120b`. It checks the key and model before sending the first scoring request. Run this in Bash from the repo root and paste the key at the hidden prompt.

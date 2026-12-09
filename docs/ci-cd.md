@@ -37,6 +37,8 @@ On the local controller, build #1 failed with a connection refusal at a delibera
 
 To rerun the scheduled retrieval stage immediately, leave `VERIFY_URL` empty and select `EVALUATION_NAMESPACE`. The controller needs a kubeconfig permitted to read the scout CronJob, create and read retrieval Jobs, and read their pod logs in that namespace. The recorded Jenkins nightly-stage run failed on the expanded corpus and passed on the seeded snapshot. [Build #2](evidence/jenkins-nightly-failure.png), [build #3](evidence/jenkins-nightly-success.png), and [measurements](../eval/results/retrieval-jenkins.json)
 
+In a local release rehearsal, Jenkins used username/password and kubeconfig credentials to publish all 11 app images to a loopback registry, pull them, load them into Minikube, and deploy to `idea-completion`. An unauthenticated request returned HTTP 401. Build #1 finished the build, scan, and publish stages before losing the Kubernetes API connection. Build #2 used the same verified commit images and passed the rollout and both gateway smoke tests after recovery. [Release measurements](../eval/results/jenkins-credentialed-release.json) and [console capture](evidence/jenkins-credentialed-release.png)
+
 ## Inspect operations
 
 Open `/operations` for per-stage counts and mean latencies. The current orchestrator process exposes the counters at `/metrics`. Its logs include JSON records joined by run ID. For Kubernetes use `kubectl -n idea-validator logs deployment/orchestrator` after generating a Discover or Validate result.

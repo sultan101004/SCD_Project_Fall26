@@ -54,5 +54,25 @@
       "url": "https://www.producthunt.com/products/switch-for-claude",
       "published_at": "2026-11-18T08:03:47-08:00"
     }
-  ]
+  ],
+  "kubernetes_rehearsal": {
+    "context": "scd-test",
+    "namespace": "idea-completion",
+    "product_hunt_cards_before": 6,
+    "product_hunt_cards_after_both_runs": 56,
+    "retrieval_regression_gate": "passed",
+    "retrieval_summary": {
+      "queries": 25,
+      "recall_at_5": 0.0745,
+      "precision_at_5": 0.592,
+      "hit_rate_at_5": 1.0,
+      "mrr": 0.76,
+      "mean_sources_in_results": 2.16,
+      "queries_with_no_relevant_result": [],
+      "retrieval_strategies": [
+        "keyword"
+      ],
+      "query_set_sha256": "ee825f9050a454b64f5be17be68736c6284f09d5a46362e73ed9191b5514962c"
+    }
+  }
 }

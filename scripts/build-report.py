@@ -91,6 +91,9 @@ def main() -> None:
     hybrid = json.loads((RESULTS / "retrieval-hybrid.json").read_text(encoding="utf-8"))
     nightly = json.loads((RESULTS / "retrieval-jenkins.json").read_text(encoding="utf-8"))
     snapshot, expanded = nightly["idea-completion"], nightly["idea-validator"]
+    product_hunt = json.loads((RESULTS / "product-hunt-live.json").read_text(encoding="utf-8"))
+    synthetic = json.loads((RESULTS / "synthetic-validation.json").read_text(encoding="utf-8"))
+    release = json.loads((RESULTS / "jenkins-credentialed-release.json").read_text(encoding="utf-8"))
     sections = heading("CS4032 SOFTWARE CONSTRUCTION AND DEVELOPMENT", "Idea Generator with Go / No-Go")
     sections += [
         paragraph("Semester project report · 10 December 2026", "caption"),
@@ -111,8 +114,11 @@ def main() -> None:
         Paragraph('<link href="https://github.com/sultan101004/SCD_Project_Fall26" color="#14644D">'
                   'GitHub repository</link> · The source tree includes the evidence index, recorded results, '
                   'design decisions, AI usage and contribution draft.', STYLES["body"]),
-        PageBreak(),
     ]
+    sections += figure("synthetic-validation-fixtures.png",
+                       "Terminal capture. Synthetic export and calibration checks ran with zero human reviews.",
+                       62 * mm)
+    sections.append(PageBreak())
     sections += heading("VERDICT EVALUATION", "Rules, worked example and replay")
     sections += [
         paragraph("The deterministic engine checks evidence, time feasibility, legal and safety review, and "
@@ -138,12 +144,21 @@ def main() -> None:
                   "calls. The displayed dollar estimate is an optional configured amount. The calibration CLI "
                   "generates confusion matrices and counts false GO predictions when supplied with an independently "
                   "reviewed verdict holdout. Student calibration results are pending."),
-        PageBreak(),
+        paragraph("Synthetic workflow check", "heading"),
+        paragraph(f"The synthetic exercise exported {synthetic['training_fixture_labels']} fixture labels and ran "
+                  f"{synthetic['automated_fixture_checks']} automated schema, citation and rubric checks. "
+                  f"On {synthetic['holdout_cases']} fictional verdicts, the baseline matched "
+                  f"{synthetic['holdout']['baseline']['matches']} and the selected trial matched "
+                  f"{synthetic['holdout']['selected']['matches']}. Production thresholds were retained."),
     ]
+    sections.append(PageBreak())
     sections += heading("EVIDENCE AND DELIVERY", "Retrieval and platform verification")
     sections += [
         paragraph("The snapshot contains 1,606 public evidence cards. GitHub and Hacker News contribute 800 each. "
-                  "Six Product Hunt cards were curated from public launch pages. The official connector needs a live token run."),
+                  "Six Product Hunt cards were curated from public launch pages. "
+                  f"Live collection added {product_hunt['unique_live_cards']} cards from Product Hunt's official "
+                  "public Atom feed. The Kubernetes repeat kept the Product Hunt count at "
+                  f"{product_hunt['kubernetes_rehearsal']['product_hunt_cards_after_both_runs']}."),
         paragraph("Keyword and hybrid retrieval", "heading"),
         paragraph(f"Both runs used the same {hybrid['queries']} queries and the full snapshot. Hybrid retrieval "
                   "combines PostgreSQL keyword ranks with local Ollama embedding ranks and promotes a second "
@@ -164,9 +179,13 @@ def main() -> None:
                   f"at {snapshot['metrics']['precision_at_5']:.0%} precision@5. The expanded "
                   f"{expanded['observed_card_count']:,}-card corpus reached "
                   f"{expanded['metrics']['precision_at_5']:.1%} against the original labels, triggering the drift gate. "
-                  "The Jenkins registry release and cluster rollout await a full run."),
-        PageBreak(),
+                  f"A credentialed rehearsal pushed and pulled {len(release['published_image_repositories'])} images "
+                  "through a local registry and deployed them to Minikube."),
     ]
+    sections += figure("live-product-hunt.png",
+                       "Terminal capture. The live scout jobs raised the Product Hunt count from 6 to 56 without duplicates.",
+                       58 * mm)
+    sections.append(PageBreak())
     sections += heading("SCORER HANDOFF", "Training and evaluation status")
     sections += [
         paragraph("The queues contain 384 draft scoring requests from 64 training ideas and 72 requests from "
@@ -203,8 +222,11 @@ def main() -> None:
         paragraph("The test-cluster sample showed app pods using 34 to 58 MiB. The gateway HPA reported "
                   "40% CPU utilization against a 75% target. Captures of the rollout, rollback and network checks "
                   "are reproduced on page 9."),
-        PageBreak(),
     ]
+    sections += figure("jenkins-credentialed-release.png",
+                       "Terminal capture. Jenkins verified the credentialed local release in the rehearsal namespace.",
+                       70 * mm)
+    sections.append(PageBreak())
     sections += heading("APP EVIDENCE", "Discover and the verdict")
     sections += figure("profile-and-verdict.png",
                        "Figure 2. The 120-hour Portfolio profile receives GO at 70.5 with all four gates passed.",
@@ -260,8 +282,8 @@ def main() -> None:
     sections.append(Table([[github_failure, github_success], [jenkins_failure, jenkins_success]],
                           colWidths=(85 * mm, 85 * mm), style=[("VALIGN", (0, 0), (-1, -1), "TOP")]))
     sections += [
-        paragraph("These builds started the scheduled retrieval stage manually. Jenkins registry publication and "
-                  "full cluster delivery still need a run with deployment credentials.", "caption"),
+        paragraph("These builds started the scheduled retrieval stage manually. The local credentialed release is on "
+                  "page 5. GHCR publishing and the automatic timer remain unverified.", "caption"),
     ]
 
     def footer(canvas, document) -> None:
