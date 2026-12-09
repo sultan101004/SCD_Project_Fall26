@@ -16,6 +16,8 @@ pipeline {
     parameters {
         string(name: 'VERIFY_URL', defaultValue: '', trim: true,
                description: 'Optional gateway URL for a verification-only run. Leave blank to release main.')
+        choice(name: 'EVALUATION_NAMESPACE', choices: ['', 'idea-validator', 'idea-completion'],
+               description: 'Run only the Kubernetes retrieval gate. Leave blank for scheduled evaluation or delivery.')
     }
 
     environment {
@@ -29,7 +31,7 @@ pipeline {
                 checkout scm
                 script {
                     env.RELEASE_SHA = sh(script: 'git rev-parse HEAD', returnStdout: true).trim()
-                    if (!params.VERIFY_URL) {
+                    if (!params.VERIFY_URL && !params.EVALUATION_NAMESPACE) {
                         sh 'git fetch origin main && git merge-base --is-ancestor "$RELEASE_SHA" FETCH_HEAD'
                     }
                 }
@@ -44,15 +46,19 @@ pipeline {
         stage('Nightly cluster retrieval gate') {
             when {
                 allOf {
-                    triggeredBy 'TimerTrigger'
                     expression { return !params.VERIFY_URL }
+                    anyOf {
+                        triggeredBy 'TimerTrigger'
+                        expression { return params.EVALUATION_NAMESPACE as boolean }
+                    }
                 }
             }
             steps {
                 withCredentials([file(credentialsId: 'idea-validator-kubeconfig', variable: 'KUBECONFIG')]) {
                     sh '''
                         set -eu
-                        image=$(kubectl -n idea-validator get cronjob scout -o jsonpath='{.spec.jobTemplate.spec.containers[0].image}')
+                        export SCD_KUBE_NAMESPACE="${EVALUATION_NAMESPACE:-idea-validator}"
+                        image=$(kubectl -n "$SCD_KUBE_NAMESPACE" get cronjob scout -o jsonpath='{.spec.jobTemplate.spec.containers[0].image}')
                         scripts/cluster-eval.sh "$image"
                     '''
                 }
@@ -62,7 +68,7 @@ pipeline {
             when {
                 allOf {
                     not { triggeredBy 'TimerTrigger' }
-                    expression { return !params.VERIFY_URL }
+                    expression { return !params.VERIFY_URL && !params.EVALUATION_NAMESPACE }
                 }
             }
             steps {
@@ -85,7 +91,7 @@ pipeline {
             when {
                 allOf {
                     not { triggeredBy 'TimerTrigger' }
-                    expression { return !params.VERIFY_URL }
+                    expression { return !params.VERIFY_URL && !params.EVALUATION_NAMESPACE }
                 }
             }
             steps {
@@ -108,7 +114,7 @@ pipeline {
             when {
                 allOf {
                     not { triggeredBy 'TimerTrigger' }
-                    expression { return !params.VERIFY_URL }
+                    expression { return !params.VERIFY_URL && !params.EVALUATION_NAMESPACE }
                 }
             }
             steps {
