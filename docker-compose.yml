@@ -23,7 +23,12 @@ services:
       ORCHESTRATOR_URL: http://orchestrator:8000
       PROFILE_URL: http://profiles:8000
       NICHES_URL: http://niches:8000
+      KNOWLEDGE_URL: http://knowledge:8000
+      TOOL_URL: http://tools:8000
       AUTH_COOKIE_SECURE: "${AUTH_COOKIE_SECURE:-0}"
+    networks:
+      - default
+      - evidence_api
     ports:
       - "127.0.0.1:${VALIDATE_PORT:-8080}:8000"
     read_only: true
@@ -70,10 +75,10 @@ services:
       context: .
       dockerfile: services/scorer/Dockerfile
     environment:
-      # The key stays in your shell. It is never written to the repository or the image.
-      GROQ_API_KEY: "${GROQ_API_KEY:-}"
-      ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
-      SCORER_MODEL: "${SCORER_MODEL:-claude-haiku-5-5}"
+      # Hosted scoring is relayed through Tools; the scorer never receives the upstream API key.
+      SCORER_RELAY_TOKEN: "${SCORER_RELAY_TOKEN:-}"
+      SCORER_HOSTED_POLICY: "${SCORER_HOSTED_POLICY:-disabled}"
+      SCORER_MODEL: "${SCORER_MODEL:-}"
       LOCAL_SCORER_URL: "${LOCAL_SCORER_URL:-}"
       LOCAL_SCORER_MODEL: "${LOCAL_SCORER_MODEL:-}"
     read_only: true
@@ -223,6 +228,9 @@ services:
     environment:
       # Optional. Without a token the scout skips Product Hunt. Create one at producthunt.com/v2/oauth/applications.
       PRODUCT_HUNT_TOKEN: "${PRODUCT_HUNT_TOKEN:-}"
+      SCORER_HOSTED_POLICY: "${SCORER_HOSTED_POLICY:-disabled}"
+      SCORER_RELAY_TOKEN: "${SCORER_RELAY_TOKEN:-}"
+      GROQ_API_KEY: "${GROQ_API_KEY:-}"
     networks:
       - default
       - evidence_api

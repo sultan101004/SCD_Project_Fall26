@@ -1,8 +1,12 @@
 import json
 import os
 import re
+from collections.abc import Callable
+from dataclasses import dataclass
+from ipaddress import ip_address
 from pathlib import Path
 from typing import Protocol
+from urllib.parse import urlsplit
 
 import httpx
 from pydantic import BaseModel, ValidationError
@@ -10,8 +14,7 @@ from pydantic import BaseModel, ValidationError
 from services.scoring_contracts import ModelJudgment, ScoreRequest
 from services.verdict.contracts import Dimension
 
-ANTHROPIC_URL = "https://api.anthropic.com"
-DEFAULT_MODEL = "claude-haiku-5-5"
+HOSTED_FREE_POLICY = "groq-free-confirmed"
 GROQ_URL = "https://api.groq.com"
 GROQ_MODEL = "openai/gpt-oss-120b"
 SYSTEM = (
@@ -31,32 +34,27 @@ RUBRICS = {
 }
 
 
+@dataclass(frozen=True)
+class CompletionReceipt:
+    text: str
+    token_usage: tuple[int, int] | None
+
+
+def receipt(text: str, response: httpx.Response, input_key: str, output_key: str) -> CompletionReceipt:
+    try:
+        usage = response.json()["usage"]
+        input_tokens, output_tokens = usage[input_key], usage[output_key]
+    except (KeyError, ValueError, TypeError):
+        return CompletionReceipt(text, None)
+    if type(input_tokens) is not int or type(output_tokens) is not int or min(input_tokens, output_tokens) < 0:
+        return CompletionReceipt(text, None)
+    return CompletionReceipt(text, (input_tokens, output_tokens))
+
+
 class Completer(Protocol):
     model: str
 
-    async def complete(self, system: str, prompt: str) -> str: ...
-
-
-class AnthropicCompleter:
-    def __init__(
-        self, api_key: str, model: str = DEFAULT_MODEL, transport: httpx.AsyncBaseTransport | None = None
-    ) -> None:
-        self.api_key = api_key
-        self.model = model
-        self.transport = transport
-
-    async def complete(self, system: str, prompt: str) -> str:
-        async with httpx.AsyncClient(
-            base_url=ANTHROPIC_URL, timeout=8, trust_env=False, transport=self.transport,
-            headers={"x-api-key": self.api_key, "anthropic-version": "2023-06-01"},
-        ) as client:
-            response = await client.post("/v1/messages", json={
-                "model": self.model, "max_tokens": 400, "system": system,
-                "messages": [{"role": "user", "content": prompt}],
-            })
-            response.raise_for_status()
-        blocks = response.json().get("content", [])
-        return "".join(block.get("text", "") for block in blocks if block.get("type") == "text")
+    async def complete(self, system: str, prompt: str) -> str | CompletionReceipt: ...
 
 
 def chat_response_text(response: httpx.Response) -> str:
@@ -86,7 +84,7 @@ class GroqCompleter:
             response.raise_for_status()
         return {model["id"] for model in response.json()["data"]}
 
-    async def complete(self, system: str, prompt: str) -> str:
+    async def complete(self, system: str, prompt: str) -> CompletionReceipt:
         async with self._client() as client:
             response = await client.post("/openai/v1/chat/completions", json={
                 "model": self.model,
@@ -103,7 +101,7 @@ class GroqCompleter:
                 }},
             })
             response.raise_for_status()
-        return chat_response_text(response)
+        return receipt(chat_response_text(response), response, "prompt_tokens", "completion_tokens")
 
 
 class LocalCompleter:
@@ -111,7 +109,7 @@ class LocalCompleter:
         self.url = url
         self.model = model
 
-    async def complete(self, system: str, prompt: str) -> str:
+    async def complete(self, system: str, prompt: str) -> CompletionReceipt:
         async with httpx.AsyncClient(base_url=self.url, timeout=8, trust_env=False) as client:
             response = await client.post("/v1/chat/completions", json={
                 "model": self.model,
@@ -120,23 +118,43 @@ class LocalCompleter:
                 "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
             })
             response.raise_for_status()
-        return chat_response_text(response)
+        return receipt(chat_response_text(response), response, "prompt_tokens", "completion_tokens")
+
+
+LOCAL_MODEL_HOSTS = {"localhost", "model-worker", "rubric-tuned-model", "rubric-base-model", "host.docker.internal"}
+
+
+def is_local_model_url(url: str) -> bool:
+    try:
+        parsed = urlsplit(url)
+        host = parsed.hostname
+        if not host or parsed.scheme not in {"http", "https"} or parsed.username or parsed.password:
+            return False
+        if parsed.path not in {"", "/"} or parsed.query or parsed.fragment:
+            return False
+        if parsed.port == 0:
+            return False
+        if host in LOCAL_MODEL_HOSTS:
+            return True
+        return ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 def local_from_environment() -> Completer | None:
     url = os.environ.get("LOCAL_SCORER_URL")
     model = os.environ.get("LOCAL_SCORER_MODEL")
-    return LocalCompleter(url, model) if url and model else None
+    return LocalCompleter(url.rstrip("/"), model) if url and model and is_local_model_url(url) else None
 
 
-def completer_from_environment() -> Completer | None:
-    groq_key = os.environ.get("GROQ_API_KEY")
-    if groq_key:
-        return GroqCompleter(groq_key)
-    key = os.environ.get("ANTHROPIC_API_KEY")
-    if not key:
-        return None
-    return AnthropicCompleter(key, os.environ.get("SCORER_MODEL", DEFAULT_MODEL))
+def free_hosted_enabled() -> bool:
+    return os.environ.get("SCORER_HOSTED_POLICY") == HOSTED_FREE_POLICY
+
+
+def completer_from_environment() -> GroqCompleter | None:
+    """Only labels CLI and trusted Tools may instantiate a direct hosted provider."""
+    key = os.environ.get("GROQ_API_KEY", "").strip()
+    return GroqCompleter(key) if key and free_hosted_enabled() else None
 
 
 class Judgment(BaseModel):
@@ -178,15 +196,27 @@ def parse_judgment(text: str, request: ScoreRequest, model: str) -> ModelJudgmen
 
 async def judge(
     completer: Completer, request: ScoreRequest, *, raise_http_errors: bool = False,
+    on_usage: Callable[[tuple[int, int] | None], None] | None = None,
+    attempts: int = 2,
 ) -> ModelJudgment | None:
     prompt = build_prompt(request)
-    for _ in range(2):
+    for _ in range(attempts):
         try:
-            text = await completer.complete(SYSTEM, prompt)
+            completion = await completer.complete(SYSTEM, prompt)
         except httpx.HTTPError:
+            if on_usage is not None:
+                on_usage(None)
             if raise_http_errors:
                 raise
             continue
+        if isinstance(completion, CompletionReceipt):
+            text = completion.text
+            if on_usage is not None:
+                on_usage(completion.token_usage)
+        else:
+            text = completion
+            if on_usage is not None:
+                on_usage(None)
         result = parse_judgment(text, request, completer.model)
         if result is not None:
             return result

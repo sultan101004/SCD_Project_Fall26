@@ -70,8 +70,12 @@ def score_feasibility(
             if estimate is None else "There were no comparable public projects to cite for this estimate.",
             rubric_version=FEASIBILITY_RUBRIC, model="rules-based",
         )
-    share = estimate / available_hours if available_hours > 0 else float("inf")
-    score = next((value for limit, value in FEASIBILITY_BANDS if share <= limit), 1.0)
+    share = estimate / available_hours if available_hours > 0 else None
+    score = next((value for limit, value in FEASIBILITY_BANDS if share is not None and share <= limit), 1.0)
+    hours_line = (
+        f"The plan uses {share:.0%} of {available_hours:g} available hours"
+        if share is not None else "No build hours are available"
+    )
     comparable = [item for item in evidence if is_product(item)]
     cited = distinct_by_source(comparable or evidence)[:3]
     margin = available_hours - estimate
@@ -84,12 +88,15 @@ def score_feasibility(
         confidence=sourced_confidence(0.30, 0.05, len({item.independence_key for item in comparable}), 0.60),
         evidence_ids=[item.evidence_id for item in cited],
         reason=(
-            f"The plan uses {share:.0%} of {available_hours:g} available hours ({detail}). "
+            f"{hours_line} ({detail}). "
             f"{provenance} The cited projects are comparable public work."
         ),
         rubric_version=FEASIBILITY_RUBRIC,
         model="rules-based",
-        features={"estimated_hours": estimate, "available_hours": available_hours, "hours_share": round(share, 3)},
+        features={
+            "estimated_hours": estimate, "available_hours": available_hours,
+            **({"hours_share": round(share, 3)} if share is not None else {}),
+        },
     )
 
 

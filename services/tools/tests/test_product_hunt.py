@@ -19,6 +19,8 @@ def test_product_hunt_posts_use_the_token_and_keep_only_public_pages() -> None:
     requested: list[httpx.Request] = []
 
     def upstream(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
         requested.append(request)
         return httpx.Response(200, json={"data": {"posts": {"edges": [
             {"node": node(1)},
@@ -49,6 +51,8 @@ def test_product_hunt_posts_use_the_token_and_keep_only_public_pages() -> None:
 
 def test_product_hunt_is_unavailable_without_a_token_and_makes_no_request() -> None:
     def upstream(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
         raise AssertionError(f"unexpected request to {request.url}")
 
     async def exercise() -> None:

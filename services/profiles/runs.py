@@ -13,6 +13,7 @@ from services.validation_contracts import (
     RunSummary,
     TerminalRun,
     ValidationRun,
+    WorkflowTrace,
 )
 
 ACTIVE_LIMIT = 100
@@ -30,6 +31,8 @@ class RunStore(Protocol):
     def finish(self, owner_id: UUID | None, run: TerminalRun) -> bool: ...
     def read(self, owner_id: UUID | None, run_id: UUID) -> ValidationRun | None: ...
     def history(self, owner_id: UUID, before: UUID | None) -> RunHistory: ...
+    def save_trace(self, owner_id: UUID, trace: WorkflowTrace) -> bool: ...
+    def read_trace(self, owner_id: UUID, run_id: UUID) -> WorkflowTrace | None: ...
 
 
 def expire_runs(connection: RunConnection) -> None:
@@ -128,6 +131,33 @@ class RunRepository:
                 (run_id, owner_id),
             ).fetchone()
             return None if row is None else RUN_SCHEMA.validate_python(row[0])
+
+    def save_trace(self, owner_id: UUID, trace: WorkflowTrace) -> bool:
+        with self.connect() as connection:
+            saved = connection.execute(
+                """
+                INSERT INTO validation_run_traces (run_id, payload)
+                SELECT run_id, %s FROM validation_runs
+                WHERE run_id = %s AND account_id = %s AND status IN ('completed', 'failed')
+                ON CONFLICT (run_id) DO UPDATE SET payload = validation_run_traces.payload
+                WHERE validation_run_traces.payload = EXCLUDED.payload
+                RETURNING run_id
+                """,
+                (Jsonb(trace.model_dump(mode="json", exclude_none=True)), trace.run_id, owner_id),
+            ).fetchone()
+            return saved is not None
+
+    def read_trace(self, owner_id: UUID, run_id: UUID) -> WorkflowTrace | None:
+        with self.connect() as connection:
+            row = connection.execute(
+                """
+                SELECT trace.payload FROM validation_run_traces AS trace
+                JOIN validation_runs AS run USING (run_id)
+                WHERE run_id = %s AND run.account_id = %s
+                """,
+                (run_id, owner_id),
+            ).fetchone()
+            return None if row is None else WorkflowTrace.model_validate(row[0])
 
     def history(self, owner_id: UUID, before: UUID | None) -> RunHistory:
         parameters = {"owner": owner_id, "before": before, "limit": HISTORY_PAGE_SIZE + 1}

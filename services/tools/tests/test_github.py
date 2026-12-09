@@ -9,6 +9,8 @@ def test_github_search_is_fixed_public_and_cached() -> None:
     requested: list[httpx.Request] = []
 
     def upstream(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
         requested.append(request)
         repository = {
             "id": 123,
@@ -41,6 +43,9 @@ def test_github_search_is_fixed_public_and_cached() -> None:
             assert actual["description"] == "Tabletop game master toolkit."
             assert actual["url"] == "https://github.com/Author/Tabletop-GM"
             assert (await client.get(url)).json() == [actual]
+            counters = (await client.get("/stats")).json()["sources"]
+            assert counters["GitHub"]["sanitizer_lines_blocked"] >= 2
+            assert counters["Hacker News"]["sanitizer_lines_blocked"] == 0
             assert (await client.get("/github/repositories/anything")).status_code == 422
             remote, = requested
             assert (remote.url.host, remote.url.path) == ("api.github.com", "/search/repositories")
@@ -58,6 +63,8 @@ def test_github_rate_limit_does_not_block_hacker_news() -> None:
     hosts: list[str] = []
 
     def upstream(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
         hosts.append(request.url.host)
         if request.url.host == "api.github.com":
             return httpx.Response(429, headers={"Retry-After": "60"})
@@ -67,8 +74,13 @@ def test_github_rate_limit_does_not_block_hacker_news() -> None:
         service = create_app(httpx.MockTransport(upstream))
         async with httpx.AsyncClient(base_url="http://tools", transport=httpx.ASGITransport(app=service)) as client:
             assert (await client.get("/github/repositories/tabletop")).status_code == 503
-            assert (await client.get("/github/repositories/study")).status_code == 503
+            blocked = await client.get("/github/repositories/study")
+            assert blocked.status_code == 503 and int(blocked.headers["Retry-After"]) > 0
             assert (await client.get("/hn/feeds/ask")).status_code == 200
+            counters = (await client.get("/stats")).json()["sources"]
+            assert counters["GitHub"]["upstream_rate_limits"] == 1
+            assert counters["GitHub"]["backoff_rejections"] == 1
+            assert counters["Hacker News"]["upstream_requests"] == 1
             assert hosts == ["api.github.com", "hacker-news.firebaseio.com"]
 
     asyncio.run(exercise())

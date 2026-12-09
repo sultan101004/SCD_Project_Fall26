@@ -14,6 +14,7 @@ from services.validation_contracts import (
     RunSummary,
     TerminalRun,
     ValidationRun,
+    WorkflowTrace,
 )
 from services.verdict.contracts import Profile
 
@@ -60,6 +61,7 @@ class MemoryProfileStore:
 class MemoryRunStore:
     def __init__(self) -> None:
         self.records: dict[tuple[UUID | None, UUID], tuple[datetime, ValidationRun]] = {}
+        self.traces: dict[tuple[UUID, UUID], WorkflowTrace] = {}
 
     def start(self, owner_id: UUID | None, run: ActiveRun) -> bool:
         _, existing = self.records.setdefault((owner_id, run.run_id), (datetime.now(UTC), run))
@@ -81,6 +83,15 @@ class MemoryRunStore:
     def read(self, owner_id: UUID | None, run_id: UUID) -> ValidationRun | None:
         record = self.records.get((owner_id, run_id))
         return record[1] if record is not None else None
+
+    def save_trace(self, owner_id: UUID, trace: WorkflowTrace) -> bool:
+        run = self.read(owner_id, trace.run_id)
+        if run is None or run.status == "running":
+            return False
+        return self.traces.setdefault((owner_id, trace.run_id), trace) == trace
+
+    def read_trace(self, owner_id: UUID, run_id: UUID) -> WorkflowTrace | None:
+        return self.traces.get((owner_id, run_id))
 
     def history(self, owner_id: UUID, before: UUID | None) -> RunHistory:
         records = [record for (owner, _), record in self.records.items() if owner == owner_id]

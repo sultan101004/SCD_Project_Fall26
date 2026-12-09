@@ -17,7 +17,7 @@ from services.validation_contracts import Readiness
 from services.verdict.contracts import Evidence
 
 from .embeddings import embeddings_from_environment
-from .repository import EvidenceRepository
+from .repository import CorpusCoverage, EvidenceRepository
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +46,10 @@ def create_app(repository: EvidenceRepository) -> FastAPI:
     def ready() -> Readiness:
         repository.check_ready()
         return Readiness()
+
+    @api.get("/coverage")
+    def coverage() -> CorpusCoverage:
+        return repository.coverage()
 
     @api.post("/ingest")
     def ingest(cards: Annotated[list[EvidenceCard], Field(min_length=1, max_length=100)]) -> CollectionReport:

@@ -119,11 +119,11 @@ function startStep(stage) {
   status.textContent = message;
 }
 
-async function streamDiscovery(profile, niche) {
+async function streamDiscovery(profile, niche, approveDeepSearch) {
   const response = await fetch("/discover/events", {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-    body: JSON.stringify({ profile, niche: niche || null }),
+    body: JSON.stringify({ profile, niche: niche || null, approve_deep_search: approveDeepSearch }),
     signal: AbortSignal.timeout(22000),
   });
   if (!response.ok || !response.body || !response.headers.get("Content-Type")?.startsWith("text/event-stream")) {
@@ -145,6 +145,7 @@ async function streamDiscovery(profile, niche) {
         if (!frame.startsWith("data: ")) continue;
         const event = JSON.parse(frame.slice(6));
         if (event.type === "progress") startStep(event.stage);
+        if (event.type === "tool" && event.tool_call) recordLiveTool(event.tool_call);
         if (event.type === "complete") return event.result;
         if (event.type === "failed") throw new Error(event.message);
       }
@@ -154,7 +155,48 @@ async function streamDiscovery(profile, niche) {
   }
 }
 
-export async function runDiscovery(profile, niche, nicheLabel, canSave) {
+function toolLabel(call) {
+  const timing = call.duration_ms == null ? "" : ` (${call.duration_ms} ms)`;
+  return `${call.service} · ${call.operation}: ${call.status}${timing}`;
+}
+
+function recordLiveTool(call) {
+  byId("discover-debate").hidden = false;
+  const list = byId("discover-tool-calls");
+  list.append(element("li", toolLabel(call), "hint"));
+  while (list.children.length > 24) list.firstElementChild.remove();
+}
+
+function renderAgentEvidence(result, approve) {
+  const { debate = [], trace_id, tool_calls = [], deep_search } = result;
+  const debatePanel = byId("discover-debate");
+  debatePanel.hidden = !(debate.length || tool_calls.length);
+  byId("discover-trace").textContent = trace_id ? `Run trace: ${trace_id}` : "";
+  byId("discover-debate-rounds").replaceChildren(...debate.map((round) => {
+    const row = element("li");
+    row.append(
+      element("strong", `Round ${round.round}: ${round.proposals_reviewed} reviewed`),
+      element("p", `Gap IDs: ${round.cited_gap_ids.join(", ") || "none"}`, "hint"),
+      element("p", `Comparison IDs: ${round.comparison_ids_checked.join(", ") || "none"}`, "hint"),
+      element("p", `Rejected: ${round.rejected_titles.join("; ") || "none"}`),
+      element("p", `Survived: ${round.survivor_titles.join("; ") || "none"}`),
+    );
+    return row;
+  }));
+  byId("discover-tool-calls").replaceChildren(...tool_calls.map((call) => element(
+    "li", toolLabel(call), "hint",
+  )));
+  const deepPanel = byId("discover-deep-search");
+  const deepButton = byId("discover-deep-search-approve");
+  deepPanel.hidden = !(deep_search?.approval_required || deep_search?.approved);
+  deepButton.hidden = !deep_search?.approval_required;
+  deepButton.onclick = deep_search?.approval_required ? approve : null;
+  byId("discover-deep-search-note").textContent = deep_search?.approved
+    ? `Local evidence lookups used: ${deep_search.lookups_used}/${deep_search.lookup_limit}.`
+    : "The initial run stopped at its lookup limit. Approve searching the local evidence index again.";
+}
+
+export async function runDiscovery(profile, niche, nicheLabel, canSave, approveDeepSearch = false) {
   validation.hidden = true;
   panel.hidden = false;
   byId("discover-profile").textContent = `${describeProfile(profile)} · ${nicheLabel}`;
@@ -166,6 +208,8 @@ export async function runDiscovery(profile, niche, nicheLabel, canSave) {
   progress.hidden = true;
   progress.open = true;
   steps.replaceChildren();
+  byId("discover-debate").open = false;
+  renderAgentEvidence({}, null);
   error.textContent = "";
   status.hidden = false;
   status.className = "status-message";
@@ -173,7 +217,9 @@ export async function runDiscovery(profile, niche, nicheLabel, canSave) {
   byId("discover-title").focus();
 
   try {
-    const { candidates, rejected, reason } = await streamDiscovery(profile, niche);
+    const result = await streamDiscovery(profile, niche, approveDeepSearch);
+    const { candidates, rejected, reason } = result;
+    renderAgentEvidence(result, () => runDiscovery(profile, niche, nicheLabel, canSave, true));
     finishStep("Done");
     progress.open = false;
     list.replaceChildren(...candidates.map((candidate) => candidateRow(candidate, canSave)));

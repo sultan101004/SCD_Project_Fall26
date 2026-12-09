@@ -1,6 +1,7 @@
 import argparse
 import logging
 import os
+from collections import Counter
 from datetime import UTC, datetime
 from itertools import product
 from pathlib import Path
@@ -195,17 +196,22 @@ def main() -> None:
     knowledge_url = os.environ.get("KNOWLEDGE_URL", "http://127.0.0.1:8004")
     try:
         if options.from_snapshot is not None:
-            report = save(knowledge_url, read_snapshot(options.from_snapshot))
+            cards = read_snapshot(options.from_snapshot)
+            origin = "local snapshot; not a live collection"
         else:
             cards = collect(
                 os.environ.get("TOOL_URL", "http://127.0.0.1:8005"), options.per_feed, options.source, options.depth
             )
             if options.snapshot is not None and cards:
                 write_snapshot(options.snapshot, cards)
-            report = save(knowledge_url, cards)
+            origin = "live tool collection"
+        report = save(knowledge_url, cards)
     except (httpx.HTTPError, ValueError) as exc:
         raise SystemExit(f"Evidence collection could not finish: {exc}") from exc
     print(f"Saved {report.saved} public evidence cards. The knowledge base has {report.total} cards.")
+    counts = Counter(card.source for card in cards)
+    breakdown = ", ".join(f"{source}={counts[source]}" for source in SOURCES[1:])
+    print(f"Evidence provenance ({origin}): {breakdown}.")
 
 
 if __name__ == "__main__":

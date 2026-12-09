@@ -285,6 +285,48 @@ function challengeControl(card, item) {
   return control;
 }
 
+function attachRunTrace(runId, canInspect) {
+  const section = byId("run-trace-section");
+  const note = byId("run-trace-status");
+  const list = byId("run-trace-list");
+  section.hidden = !canInspect;
+  section.open = false;
+  list.replaceChildren();
+  note.textContent = "";
+  let loading = false;
+  section.ontoggle = async () => {
+    if (!section.open || section.hidden || loading) return;
+    loading = true;
+    note.textContent = "Loading trace…";
+    try {
+      const trace = await request(`/runs/${runId}/trace`, { cache: "no-store" });
+      if (section.ontoggle !== thisHandler) return;
+      note.textContent = `Trace for run ${trace.run_id}. Hosted usage is only shown when measured.`;
+      list.replaceChildren(...trace.events.map((event) => {
+        const details = event.details ?? {};
+        const feedback = [
+          details.service && `service: ${details.service}`,
+          details.operation && `operation: ${details.operation}`,
+          details.input_tokens != null && `input tokens: ${details.input_tokens}`,
+          details.output_tokens != null && `output tokens: ${details.output_tokens}`,
+          details.cost_usd != null && `cost USD: ${details.cost_usd}`,
+          details.call_limit != null && `call limit: ${details.call_limit}`,
+          details.calls != null && `calls: ${details.calls}`,
+        ].filter(Boolean);
+        const timing = event.duration_ms == null ? "" : ` (${Math.round(event.duration_ms)} ms)`;
+        return element("li", `${event.stage}: ${event.status}${timing}${feedback.length ? " · " + feedback.join(", ") : ""}`);
+      }));
+    } catch {
+      if (section.ontoggle === thisHandler) {
+        note.textContent = "Trace unavailable. It may have expired or the orchestrator may have restarted.";
+      }
+    } finally {
+      loading = false;
+    }
+  };
+  const thisHandler = section.ontoggle;
+}
+
 function renderChallenges(card) {
   const section = byId("challenges-section");
   section.hidden = card.challenges.length === 0;
@@ -368,6 +410,7 @@ function renderCard({ run_id: runId, verdict: card, profile, idea, challenged_ru
   renderAlternative(card, idea?.alternative_review);
   renderDimensions(card, renderEvidence(card, Boolean(idea)), Boolean(idea));
   renderChallenges(card);
+  attachRunTrace(runId, !byId("sign-out-button").hidden);
   renderSensitivity(card);
 
   const origin = idea?.whatif;

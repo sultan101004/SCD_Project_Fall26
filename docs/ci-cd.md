@@ -33,6 +33,8 @@ Jenkins polls SCM, builds and checks the Compose release, publishes SHA-tagged i
 
 To verify an existing test deployment, select **Build with Parameters** and give `VERIFY_URL` the gateway URL as seen by the Jenkins agent. This mode runs the real 120-hour GO and 60-hour NO-GO HTTP checks and skips registry publication and cluster deployment. Use an empty `VERIFY_URL` for the normal release path.
 
+On the local controller, build #1 failed with a connection refusal at a deliberately closed gateway port. Build #2 passed both verdict checks against the live Compose gateway. [Failed build](evidence/jenkins-gateway-failure.png) and [successful build](evidence/jenkins-gateway-success.png)
+
 ## Inspect operations
 
 Open `/operations` for per-stage counts and mean latencies. The current orchestrator process exposes the counters at `/metrics`. Its logs include JSON records joined by run ID. For Kubernetes use `kubectl -n idea-validator logs deployment/orchestrator` after generating a Discover or Validate result.

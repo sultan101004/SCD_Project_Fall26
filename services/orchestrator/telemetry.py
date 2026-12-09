@@ -1,11 +1,13 @@
 """Record workflow timing with one trace identifier per run."""
 
 import json
-from collections.abc import Iterator
+from collections import OrderedDict, deque
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from time import monotonic
+from typing import Any
 from uuid import UUID
 
 
@@ -18,6 +20,36 @@ class Measure:
 class Telemetry:
     def __init__(self) -> None:
         self.measures: dict[tuple[str, str, str], Measure] = {}
+        self._traces: OrderedDict[UUID, deque[dict[str, Any]]] = OrderedDict()
+        self._tool_listeners: dict[UUID, Callable[[dict[str, Any]], None]] = {}
+
+    @contextmanager
+    def observe_tools(self, run_id: UUID, listener: Callable[[dict[str, Any]], None]) -> Iterator[None]:
+        self._tool_listeners[run_id] = listener
+        try:
+            yield
+        finally:
+            self._tool_listeners.pop(run_id, None)
+
+    def record(
+        self, run_id: UUID, workflow: str, stage: str, outcome: str, *,
+        duration_ms: float | None = None, details: dict[str, Any] | None = None,
+    ) -> None:
+        event: dict[str, Any] = {
+            "run_id": str(run_id), "workflow": workflow, "stage": stage, "status": outcome,
+            "time": datetime.now(UTC).isoformat(), "duration_ms": duration_ms,
+        }
+        if details is not None:
+            event["details"] = details
+        trace = self._traces.setdefault(run_id, deque(maxlen=64))
+        trace.append(event)
+        self._traces.move_to_end(run_id)
+        if len(self._traces) > 128:
+            self._traces.popitem(last=False)
+        print(json.dumps(event), flush=True)
+
+    def trace(self, run_id: UUID) -> list[dict[str, Any]]:
+        return list(self._traces.get(run_id, ()))
 
     @contextmanager
     def step(self, run_id: UUID, workflow: str, stage: str) -> Iterator[None]:
@@ -31,10 +63,25 @@ class Telemetry:
             measure = self.measures.setdefault((workflow, stage, outcome), Measure())
             measure.calls += 1
             measure.seconds += elapsed
-            print(json.dumps({
-                "run_id": str(run_id), "workflow": workflow, "stage": stage, "status": outcome,
-                "time": datetime.now(UTC).isoformat(), "duration_ms": round(elapsed * 1000, 2),
-            }), flush=True)
+            self.record(run_id, workflow, stage, outcome, duration_ms=round(elapsed * 1000, 2))
+
+    @contextmanager
+    def tool(self, run_id: UUID, workflow: str, service: str, operation: str) -> Iterator[None]:
+        started = monotonic()
+        outcome = "failed"
+        details = {"service": service, "operation": operation}
+        listener = self._tool_listeners.get(run_id)
+        if listener is not None:
+            listener({**details, "status": "started", "duration_ms": None})
+        try:
+            yield
+            outcome = "completed"
+        finally:
+            elapsed = round((monotonic() - started) * 1000, 2)
+            self.record(run_id, workflow, "tool_call", outcome, duration_ms=elapsed, details=details)
+            if listener is not None:
+                listener({**details, "status": outcome, "duration_ms": elapsed})
+
 
     def prometheus(self) -> str:
         lines = [

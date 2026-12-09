@@ -25,6 +25,7 @@ def test_agreement_averages_scores_adds_citations_and_raises_confidence() -> Non
     assert blended.model == "rules-based+m" and blended.rubric_version == "risk-score@v1+assist"
     assert blended.features == {"results_checked": 3, "model_score": 4.5, "rules_score": 4}
     assert blended.reason.startswith("Rules. Model judgment agrees")
+    assert "Because." not in blended.reason  # Never expose the model's unchecked free-text claim.
 
 
 def test_disagreement_lowers_confidence_and_is_reported() -> None:
@@ -37,6 +38,7 @@ def test_disagreement_lowers_confidence_and_is_reported() -> None:
 
 def test_unsupported_citations_and_abstentions_leave_the_rules_score_alone() -> None:
     assert blend(BASELINE, judgment(1, ids=["unknown"]), {"a#c0"}) == BASELINE
+    assert blend(BASELINE, judgment(1, ids=["a#c0", "unknown"]), {"a#c0"}) == BASELINE
     abstained = BASELINE.model_copy(update={"score": None, "confidence": 0, "evidence_ids": []})
     assert blend(abstained, judgment(5), {"b#c0"}) == abstained
 

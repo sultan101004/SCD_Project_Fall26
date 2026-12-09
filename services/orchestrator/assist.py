@@ -21,16 +21,16 @@ def blend(baseline: DimensionScore, judgment: ModelJudgment, supplied: set[str])
     """Combine the rules score with the model's judgment. Code decides the number, never the model alone."""
     if baseline.score is None:
         return baseline
-    cited = [identifier for identifier in judgment.evidence_ids if identifier in supplied]
-    if not cited:
+    cited = list(dict.fromkeys(judgment.evidence_ids))
+    if not cited or not set(cited) <= supplied:
         return baseline
     gap = abs(judgment.score - baseline.score)
     if gap <= AGREEMENT:
         confidence = min(0.9, baseline.confidence + 0.1)
-        note = f"Model judgment agrees ({judgment.score:g}) · {judgment.reason}"
+        note = f"Model judgment agrees ({judgment.score:g}). See the cited evidence."
     else:
         confidence = max(0.0, min(baseline.confidence, judgment.confidence) - (0.15 if gap > DISAGREEMENT else 0.0))
-        note = f"Model judgment differs ({judgment.score:g} against {baseline.score:g} from rules) · {judgment.reason}"
+        note = f"Model judgment differs ({judgment.score:g} against {baseline.score:g} from rules). See the cited evidence."
     return baseline.model_copy(update={
         "score": round_half((baseline.score + judgment.score) / 2),
         "confidence": round(confidence, 2),

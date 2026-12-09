@@ -16,6 +16,8 @@ def test_theme_search_uses_a_fixed_query_pages_and_keeps_only_valid_stories() ->
     requested: list[httpx.Request] = []
 
     def upstream(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
         requested.append(request)
         return httpx.Response(200, json={"hits": [
             hit("10"), hit("11", title=None), hit("12", author=None), hit("abc"), hit("13", story_text=None, url=None),

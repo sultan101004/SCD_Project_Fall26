@@ -20,6 +20,7 @@ from services.scorer.judge import (
     GroqCompleter,
     build_prompt,
     completer_from_environment,
+    free_hosted_enabled,
     judge,
 )
 from services.scoring_contracts import ModelJudgment, ScoreRequest
@@ -50,7 +51,7 @@ def label_file_lock(path: Path) -> Iterator[None]:
 
 def describe_api_error(error: httpx.HTTPStatusError) -> str:
     response = error.response
-    provider = {"api.anthropic.com": "Claude", "api.groq.com": "Groq"}.get(
+    provider = {"api.groq.com": "Groq"}.get(
         error.request.url.host, "Hosted scorer",
     )
     prefix = f"{provider} returned HTTP {response.status_code}."
@@ -82,12 +83,13 @@ def describe_api_error(error: httpx.HTTPStatusError) -> str:
 
 async def label(
     source: Path, output: Path, limit: int | None = None, *, completer: Completer | None = None,
+    wait_for_quota: bool = False,
 ) -> None:
     if source.resolve() == output.resolve():
         raise SystemExit("Choose a separate output file for draft labels.")
     completer = completer or completer_from_environment()
     if completer is None:
-        raise SystemExit("Configure GROQ_API_KEY or ANTHROPIC_API_KEY before generating hosted draft labels.")
+        raise SystemExit("Hosted labels are disabled. Confirm the Groq workspace is Free, then set SCORER_HOSTED_POLICY=groq-free-confirmed with GROQ_API_KEY.")
     rows = read_rows(source)
     if output.exists():
         saved = read_rows(output)
@@ -110,7 +112,7 @@ async def label(
     failed = 0
     for row, request in pending:
         try:
-            result = await judge(completer, request, raise_http_errors=True)
+            result = await label_judgment(completer, request, wait_for_quota)
         except httpx.HTTPStatusError as error:
             raise SystemExit(describe_api_error(error)) from None
         except httpx.RequestError:
@@ -129,6 +131,23 @@ async def label(
     print(f"{completed} of {len(rows)} rows labelled in {output}.")
     if failed:
         raise SystemExit(f"{failed} attempted rows still need labels. Rerun to retry them.")
+
+
+async def label_judgment(
+    completer: Completer, request: ScoreRequest, wait_for_quota: bool,
+) -> ModelJudgment | None:
+    try:
+        return await judge(completer, request, raise_http_errors=True)
+    except httpx.HTTPStatusError as error:
+        retry_after = error.response.headers.get("retry-after", "")
+        if not wait_for_quota or error.response.status_code != 429 or not retry_after.isdecimal():
+            raise
+        delay = int(retry_after)
+        if delay > 120:
+            raise
+        print(f"Groq quota reached. Waiting {delay + 1} seconds and retrying this row.", flush=True)
+        await asyncio.sleep(delay + 1)
+        return await judge(completer, request, raise_http_errors=True)
 
 
 def export(source: Path, output: Path, review: bool) -> None:
@@ -176,11 +195,16 @@ def main() -> None:
     parser.add_argument("output", type=Path)
     parser.add_argument("--limit", type=int, help="Maximum unlabelled rows to attempt in this run")
     parser.add_argument("--prompt-groq-key", action="store_true", help="Enter and check a Groq key for this run")
+    parser.add_argument("--wait-for-quota", action="store_true", help="Retry each row once after a short Groq quota reset")
     args = parser.parse_args()
     if args.limit is not None and (args.command != "label" or args.limit < 1):
         parser.error("--limit requires the label command and a positive number")
+    if args.wait_for_quota and args.command != "label":
+        parser.error("--wait-for-quota requires the label command")
     completer = None
     if args.prompt_groq_key:
+        if not free_hosted_enabled():
+            parser.error("Confirm Free plan, then set SCORER_HOSTED_POLICY=groq-free-confirmed.")
         if args.command != "label" or not sys.stdin.isatty():
             parser.error("--prompt-groq-key requires the label command in an interactive terminal")
         key = getpass("Groq API key: ").strip()
@@ -192,7 +216,9 @@ def main() -> None:
         asyncio.run(check_groq(completer))
     if args.command == "label":
         with label_file_lock(args.output):
-            asyncio.run(label(args.source, args.output, args.limit, completer=completer))
+            asyncio.run(label(
+                args.source, args.output, args.limit, completer=completer, wait_for_quota=args.wait_for_quota,
+            ))
     else:
         export(args.source, args.output, review=args.command == "export-review")
 

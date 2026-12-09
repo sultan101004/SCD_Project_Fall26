@@ -99,6 +99,10 @@ It writes `eval/results/retrieval.json` and exits with status 1 if recall@5, pre
 
 Compare full reports for the same queries with `python -m eval.retrieval.drift BEFORE.json AFTER.json`. The [recorded comparison](eval/results/retrieval-drift.json) includes per-query rank and recall changes.
 
+To enable hybrid retrieval, run Ollama with `ollama pull nomic-embed-text` and set `EMBEDDING_URL` to the Ollama URL reachable by the knowledge service. Recreate the service with that environment and index the existing cards with `docker compose exec knowledge python -m services.knowledge.index`. The service combines keyword and semantic ranks when the index is ready. It uses keyword results if an embedding service is unavailable or the query has no keyword matches. The search API supports source, published date and niche filters.
+
+Run the same evaluation with `--strategy keyword` and `--strategy hybrid`, writing to different files with `--output`. An explicit strategy makes the evaluation exit unsuccessfully if the service falls back. The 1,606-card local index reached 85.6% precision@5 and 11.08% recall@5 with hybrid search. Read the [matched-query comparison](eval/results/retrieval-hybrid-drift.json) and [terminal capture](docs/evidence/live-hybrid-and-replay.png).
+
 ## Explore niches for Discover
 
 After starting Compose, load the committed cards and ask the gateway for a niche report.
@@ -288,9 +292,8 @@ Kustomize generates the rules ConfigMap from the same JSON as the local service.
 
 ## Remaining project work
 
-1. Add hybrid retrieval with reranking, then train the fine-tuned scorer and compare it with the base and hosted models.
-2. Wire up approvals and live traces.
-3. Build the Discover workflow, then evaluate retrieval, train and compare scoring models, and calibrate the verdict rules against human labels.
-4. Finish AgenticOps replay, budget controls, and the submission evidence. See the [submission status](docs/submission-status.md).
+Use the [Kubernetes demo walkthrough](docs/demo.md) to rehearse the rubric checks.
+
+The Groq pilot saved its first judgment. Complete the training labels, student review, CUDA fine-tuning, and model comparison. Independently review retrieval and verdict labels for evaluation and calibration. The full Jenkins release and the live Product Hunt connector need credentials. See the [submission status](docs/submission-status.md).
 
 See the [AI usage log](docs/ai-usage.md) for the initial implementation record.

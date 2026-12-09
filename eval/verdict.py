@@ -2,8 +2,10 @@
 
 import argparse
 import asyncio
+import hashlib
 import json
 from pathlib import Path
+from typing import cast
 
 from services.orchestrator.api import original_idea_request
 from services.orchestrator.assist import assist_scores
@@ -73,7 +75,7 @@ def confusion(cases: list[ReviewedVerdict], rules: Rules) -> dict[str, object]:
     }
 
 
-def calibrate(source: Path, baseline: Rules, candidate: Rules) -> dict[str, object]:
+def read_reviews(source: Path) -> list[ReviewedVerdict]:
     cases = [
         ReviewedVerdict.model_validate_json(line)
         for line in source.read_text(encoding="utf-8").splitlines() if line.strip()
@@ -82,7 +84,53 @@ def calibrate(source: Path, baseline: Rules, candidate: Rules) -> dict[str, obje
         raise ValueError("Provide a set of verdicts independently reviewed by a student.")
     if len({case.request.run_id for case in cases}) != len(cases):
         raise ValueError("Each reviewed validation run must appear only once.")
+    return cases
+
+
+def calibrate(source: Path, baseline: Rules, candidate: Rules) -> dict[str, object]:
+    cases = read_reviews(source)
     return {"cases": len(cases), "before": confusion(cases, baseline), "after": confusion(cases, candidate)}
+
+
+def select_and_check(
+    tuning: Path, holdout: Path, training: Path, baseline: Rules, candidates: list[Rules],
+) -> dict[str, object]:
+    """Select on the labelled tuning set, then report before/after once on unseen ideas."""
+    tune_cases = read_reviews(tuning)
+    held_cases = read_reviews(holdout)
+    tune_ideas = {case.request.idea_id for case in tune_cases}
+    held_ideas = {case.request.idea_id for case in held_cases}
+    trained = {
+        json.loads(line)["idea_id"] for line in training.read_text(encoding="utf-8").splitlines() if line.strip()
+    }
+    if tune_ideas & held_ideas or (tune_ideas | held_ideas) & trained:
+        raise ValueError("Tuning, held-out verdicts and model training must use disjoint idea IDs.")
+    if {case.expected for case in tune_cases} != set(Verdict):
+        raise ValueError("The tuning set must include a reviewed example of each verdict class.")
+    if {case.expected for case in held_cases} != set(Verdict):
+        raise ValueError("The holdout must include a reviewed example of each verdict class.")
+    rulesets = [baseline, *candidates]
+    versions = [rules.version for rules in rulesets]
+    if len(versions) != len(set(versions)):
+        raise ValueError("Baseline and candidate configurations must have unique rules versions.")
+    tune_scores = [(rules, confusion(tune_cases, rules)) for rules in rulesets]
+    winner, _ = min(
+        tune_scores, key=lambda pair: (
+            cast(int, pair[1]["false_go_on_human_no_go"]), -cast(float, pair[1]["agreement"]),
+            pair[0].version != baseline.version, pair[0].version,
+        ),
+    )
+    return {
+        "selection_rule": "Minimize false GO on human NO-GO, then maximize agreement; ties retain baseline.",
+        "tuning_cases": len(tune_cases),
+        "holdout_cases": len(held_cases),
+        "selected_rules_version": winner.version,
+        "tuning_results": [score for _, score in tune_scores],
+        "holdout": {"before": confusion(held_cases, baseline), "after": confusion(held_cases, winner)},
+        "input_sha256": {label: hashlib.sha256(path.read_bytes()).hexdigest() for label, path in (
+            ("tuning", tuning), ("holdout", holdout), ("training", training),
+        )},
+    }
 
 
 def read_rules(path: Path) -> Rules:
@@ -99,14 +147,25 @@ def main() -> None:
     calibration_parser.add_argument("reviews", type=Path)
     calibration_parser.add_argument("--before", type=Path, default=DEFAULT_RULES)
     calibration_parser.add_argument("--after", type=Path, required=True)
+    selection = commands.add_parser("select-and-check", help="Select a candidate on tuning, then check a disjoint holdout")
+    selection.add_argument("--tuning", type=Path, required=True)
+    selection.add_argument("--holdout", type=Path, required=True)
+    selection.add_argument("--trained-on", type=Path, required=True)
+    selection.add_argument("--before", type=Path, default=DEFAULT_RULES)
+    selection.add_argument("--candidate", type=Path, action="append", required=True)
     args = parser.parse_args()
 
     try:
         if args.command == "replay":
             report = replay(CompletedRun.model_validate_json(args.run.read_bytes()), read_rules(args.rules))
-        else:
+        elif args.command == "calibrate":
             report = calibrate(args.reviews, read_rules(args.before), read_rules(args.after))
-    except (OSError, ValueError) as error:
+        else:
+            report = select_and_check(
+                args.tuning, args.holdout, args.trained_on, read_rules(args.before),
+                [read_rules(path) for path in args.candidate],
+            )
+    except (OSError, ValueError, KeyError) as error:
         raise SystemExit(str(error)) from None
     print(json.dumps(report, indent=2))
     if args.command == "replay" and not report["exact_match"]:

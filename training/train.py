@@ -29,7 +29,8 @@ def main() -> None:
     if not torch.cuda.is_available():
         raise SystemExit("Run LoRA training on a CUDA worker.")
 
-    rows = [json.loads(line) for line in args.training_data.read_text().splitlines() if line.strip()]
+    data = args.training_data.read_bytes()
+    rows = [json.loads(line) for line in data.splitlines() if line.strip()]
     if len(rows) < 300:
         raise SystemExit("Export at least 300 labelled training examples first.")
     bf16 = torch.cuda.is_bf16_supported(including_emulation=False)
@@ -100,6 +101,8 @@ def main() -> None:
         "base_model": args.model, "revision": args.revision, "epochs": args.epochs, "rank": 8,
         "learning_rate": 2e-4, "batch_size": 1, "gradient_accumulation_steps": 8,
         "precision": precision, "gpu": torch.cuda.get_device_name(),
+        "training_sha256": hashlib.sha256(data).hexdigest(), "seed": 42,
+        "lora_alpha": 16, "lora_dropout": 0.05, "target_modules": ["q_proj", "v_proj"],
         "train_rows": len(train_rows), "validation_rows": len(validation_rows),
         "validation_loss": [step for step in trainer.state.log_history if "eval_loss" in step],
     }, indent=2) + "\n")

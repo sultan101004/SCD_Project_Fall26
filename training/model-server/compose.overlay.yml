@@ -1,0 +1,29 @@
+# Opt in only on a host with sufficient memory and real merged checkpoint weights.
+services:
+  model-worker:
+    image: rubric-model-server:local
+    profiles: ["assist"]
+    build:
+      context: ./training/model-server
+      dockerfile: Dockerfile
+    environment:
+      MODEL_ID: "local-qwen-lora"
+    volumes:
+      - "${RUBRIC_LOCAL_CHECKPOINT:?Set RUBRIC_LOCAL_CHECKPOINT to the real merged model directory}:/model:ro"
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777,size=64m
+    mem_limit: 9g
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/ready', timeout=3).close()"]
+      interval: 10s
+      timeout: 4s
+      start_period: 60s
+      retries: 6
+  scorer:
+    environment:
+      LOCAL_SCORER_URL: "http://model-worker:8000"
+      LOCAL_SCORER_MODEL: "local-qwen-lora"
+    depends_on:
+      model-worker:
+        condition: service_healthy

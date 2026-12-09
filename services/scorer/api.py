@@ -1,16 +1,19 @@
 import logging
 
-from fastapi import FastAPI, HTTPException, status
+from fastapi import FastAPI, HTTPException, Response, status
 
 from services.scoring_contracts import ModelJudgment, ScoreRequest
 from services.validation_contracts import Readiness
 
-from .judge import Completer, completer_from_environment, judge, local_from_environment
+from .judge import Completer, judge, local_from_environment
+from .relay import ToolsRelay, relay_from_environment
 
 logger = logging.getLogger(__name__)
 
 
-def create_app(completer: Completer | None, fallback: Completer | None = None) -> FastAPI:
+def create_app(
+    completer: Completer | None, fallback: Completer | None = None, *, hosted: ToolsRelay | None = None,
+) -> FastAPI:
     api = FastAPI(title="Scoring Model")
 
     @api.get("/health")
@@ -19,26 +22,35 @@ def create_app(completer: Completer | None, fallback: Completer | None = None) -
 
     @api.get("/ready")
     def ready() -> Readiness:
-        if completer is None:
+        if completer is None and hosted is None:
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "No scoring model is configured.")
         return Readiness()
 
     @api.post("/score")
-    async def score(request: ScoreRequest) -> ModelJudgment:
-        if completer is None:
+    async def score(request: ScoreRequest, response: Response) -> ModelJudgment:
+        if completer is None and hosted is None:
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "No scoring model is configured.")
-        result = await judge(completer, request)
+        usages: list[tuple[int, int] | None] = []
+        result = await judge(
+            completer, request, on_usage=usages.append, attempts=1 if hosted else 2,
+        ) if completer is not None else None
+        if result is None and hosted is not None:
+            logger.info("Trying explicitly enabled Tools fallback for %s", request.dimension.value)
+            result, tokens = await hosted.score(request)
+            usages.append(tokens)
         if result is None and fallback is not None:
             logger.warning("Local scorer failed for %s. Trying the hosted fallback.", request.dimension.value)
-            result = await judge(fallback, request)
+            result = await judge(fallback, request, on_usage=usages.append)
         if result is None:
             logger.warning("The scoring model gave no valid judgment for %s", request.dimension.value)
             raise HTTPException(status.HTTP_502_BAD_GATEWAY, "The scoring model did not return a valid judgment.")
+        complete = [usage for usage in usages if usage is not None]
+        if complete and len(complete) == len(usages):
+            response.headers["X-Input-Tokens"] = str(sum(item[0] for item in complete))
+            response.headers["X-Output-Tokens"] = str(sum(item[1] for item in complete))
         return result
 
     return api
 
 
-local = local_from_environment()
-hosted = completer_from_environment()
-app = create_app(local or hosted, fallback=hosted if local is not None else None)
+app = create_app(local_from_environment(), hosted=relay_from_environment())

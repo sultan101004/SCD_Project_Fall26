@@ -3,7 +3,8 @@ set -euo pipefail
 
 image_prefix=$1
 commit_tag=$2
-namespace=idea-validator
+namespace="${SCD_KUBE_NAMESPACE:-idea-validator}"
+[[ "$namespace" == idea-validator || "$namespace" == idea-completion ]] || exit 2
 deployments=(gateway orchestrator profiles knowledge niches ideation critic tools verdict)
 manifest=$(mktemp)
 declare -A previous_images=()
@@ -49,7 +50,7 @@ kubectl -n "$namespace" create job "$job" --from=cronjob/scout --dry-run=client 
 kubectl -n "$namespace" wait --for=condition=complete --timeout=120s "job/$job"
 
 gateway_port=18094
-kubectl -n "$namespace" port-forward svc/gateway "$gateway_port:8000" >/dev/null 2>&1 &
+kubectl -n "$namespace" port-forward --address=127.0.0.1 svc/gateway "$gateway_port:8000" >/dev/null 2>&1 &
 scd_forwarder=$!
 for _ in {1..25}; do
     kill -0 "$scd_forwarder"

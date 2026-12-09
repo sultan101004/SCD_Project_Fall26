@@ -20,14 +20,15 @@ def checked_label(request: ScoreRequest, label: dict[str, Any]) -> ModelJudgment
     return judgment
 
 
-def show(request: ScoreRequest, label: dict[str, Any]) -> None:
+def show(request: ScoreRequest, label: dict[str, Any] | None) -> None:
     print(f"\n{request.idea.title}  |  {request.dimension.value}")
     print(f"{request.idea.problem}\nTarget users: {request.idea.target_users}")
     for level in RUBRICS[request.dimension]["levels"]:
         print(f"  {level['score']}: {level['anchor']}")
     for card in request.evidence:
         print(f"\n[{card.evidence_id}] {card.title or card.card_id}\n{card.url}\n{card.quote or ''}")
-    print(f"\nDraft judgment\n{json.dumps(label, indent=2, ensure_ascii=False)}")
+    if label is not None:
+        print(f"\nDraft judgment\n{json.dumps(label, indent=2, ensure_ascii=False)}")
 
 
 def revise(label: dict[str, Any]) -> dict[str, Any]:
@@ -43,30 +44,52 @@ def revise(label: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def review(path: Path, reviewer: str, limit: int | None = None) -> int:
+def enter_label() -> dict[str, Any]:
+    return {
+        "model": "human-review",
+        "score": float(input("Score (0–5, whole or half point): ").strip()),
+        "confidence": float(input("Confidence (0–1): ").strip()),
+        "evidence_ids": [
+            item.strip() for item in input("Evidence IDs, separated by commas: ").split(",") if item.strip()
+        ],
+        "reason": input("Reason grounded in the evidence: ").strip(),
+    }
+
+
+def review(path: Path, reviewer: str, limit: int | None = None, *, blind: bool = False) -> int:
     rows = read_rows(path)
     if any(row["split"] != "review" for row in rows):
         raise ValueError("Select the separate held-out review file.")
-    pending = [row for row in rows if row["label"] is not None and not row["reviewed_by"]]
+    pending = [row for row in rows if not row["reviewed_by"]]
     checked = 0
     for row in pending:
         request = ScoreRequest.model_validate(row["request"])
-        label = row["label"]
+        label = None if blind else row["label"]
         show(request, label)
         while True:
-            answer = input("[a] Accept, [e] Edit, [s] Skip, [q] Quit: ").strip().lower()
+            prompt = "[n] Enter human score, [s] Skip, [q] Quit: "
+            if label is not None:
+                prompt = "[a] Accept, [e] Edit, " + prompt
+            answer = input(prompt).strip().lower()
             if answer == "q":
                 return checked
             if answer == "s":
                 break
-            if answer not in {"a", "e"}:
+            if answer not in {"a", "e", "n"} or (answer in {"a", "e"} and label is None):
                 continue
             try:
-                judgment = checked_label(request, revise(label) if answer == "e" else label)
+                if answer == "n":
+                    proposed = enter_label()
+                else:
+                    assert label is not None
+                    proposed = revise(label) if answer == "e" else label
+                judgment = checked_label(request, proposed)
             except ValueError as error:
                 print(error)
                 continue
             if answer == "e" and input("Save this correction and mark as checked? [y/N] ").strip().lower() != "y":
+                continue
+            if answer == "n" and input("Save this human score? [y/N] ").strip().lower() != "y":
                 continue
             row["label"] = judgment.model_dump(mode="json")
             row["reviewed_by"] = reviewer
@@ -84,12 +107,13 @@ def main() -> None:
     parser.add_argument("review_file", type=Path)
     parser.add_argument("--reviewer", required=True)
     parser.add_argument("--limit", type=int)
+    parser.add_argument("--blind", action="store_true", help="Hide model drafts; record only independently entered scores.")
     args = parser.parse_args()
     if not args.reviewer.strip() or (args.limit is not None and args.limit < 1):
         parser.error("Use a reviewer name and a positive limit.")
     with label_file_lock(args.review_file):
         try:
-            checked = review(args.review_file, args.reviewer.strip(), args.limit)
+            checked = review(args.review_file, args.reviewer.strip(), args.limit, blind=args.blind)
         except (EOFError, KeyboardInterrupt):
             raise SystemExit("\nStopped. Previously checked rows are saved.") from None
         except ValueError as error:

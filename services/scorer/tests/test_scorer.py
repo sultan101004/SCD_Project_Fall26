@@ -7,10 +7,10 @@ import pytest
 
 from services.scorer.api import create_app
 from services.scorer.judge import (
-    AnthropicCompleter,
     GroqCompleter,
     completer_from_environment,
     judge,
+    local_from_environment,
     parse_judgment,
 )
 from services.scoring_contracts import ScoreRequest
@@ -97,23 +97,6 @@ def test_partly_invented_citations_are_rejected() -> None:
     assert request.dimension is Dimension.RISK
 
 
-def test_hosted_completer_sends_key_in_header_and_joins_text_blocks() -> None:
-    seen: dict[str, object] = {}
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        seen["key"] = request.headers["x-api-key"]
-        seen["body"] = json.loads(request.content)
-        return httpx.Response(200, json={"content": [{"type": "text", "text": "{"}, {"type": "text", "text": "}"}]})
-
-    completer = AnthropicCompleter("test-key", transport=httpx.MockTransport(handler))
-    assert asyncio.run(completer.complete("system", "prompt")) == "{}"
-    assert seen["key"] == "test-key"
-    assert seen["body"] == {
-        "model": "claude-haiku-5-5", "max_tokens": 400, "system": "system",
-        "messages": [{"role": "user", "content": "prompt"}],
-    }
-
-
 def test_groq_completer_requests_strict_json_and_validates_citations() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.url == "https://api.groq.com/openai/v1/chat/completions"
@@ -133,12 +116,27 @@ def test_groq_completer_requests_strict_json_and_validates_citations() -> None:
     assert result.evidence_ids == ["card:1#c0"]
 
 
-def test_groq_key_takes_precedence_over_a_claude_key(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_hosted_requires_explicit_free_policy_and_never_enables_anthropic(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("SCORER_HOSTED_POLICY", raising=False)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "old-test-key")
     monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    assert completer_from_environment() is None
+    monkeypatch.setenv("SCORER_HOSTED_POLICY", "paid")
+    assert completer_from_environment() is None
+    monkeypatch.setenv("SCORER_HOSTED_POLICY", "groq-free-confirmed")
     assert isinstance(completer_from_environment(), GroqCompleter)
     monkeypatch.delenv("GROQ_API_KEY")
-    assert isinstance(completer_from_environment(), AnthropicCompleter)
+    assert completer_from_environment() is None
+
+
+def test_local_settings_do_not_allow_a_public_provider(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LOCAL_SCORER_MODEL", "fixture")
+    for address in ("https://api.groq.com", "http://attacker.example", "http://malicious@model-worker"):
+        monkeypatch.setenv("LOCAL_SCORER_URL", address)
+        assert local_from_environment() is None
+    for address in ("http://model-worker:8000", "http://127.0.0.1:8100", "http://[::1]:8100"):
+        monkeypatch.setenv("LOCAL_SCORER_URL", address)
+        assert local_from_environment() is not None
 
 
 def test_groq_model_check_uses_the_authenticated_models_endpoint() -> None:
@@ -150,3 +148,112 @@ def test_groq_model_check_uses_the_authenticated_models_endpoint() -> None:
 
     completer = GroqCompleter("test-key", transport=httpx.MockTransport(handler))
     assert asyncio.run(completer.available_models()) == {completer.model}
+
+
+def test_returns_measured_tokens_but_not_unverified_billed_cost() -> None:
+    from services.scorer.judge import CompletionReceipt
+
+    class WithUsage:
+        model = "receipt-test-model"
+
+        async def complete(self, system: str, prompt: str) -> CompletionReceipt:
+            return CompletionReceipt(
+                '{"score":4.5,"confidence":0.7,"evidence_ids":["card:1#c0"],"reason":"Fixture."}',
+                (42, 14),
+            )
+
+    async def request() -> httpx.Response:
+        transport = httpx.ASGITransport(app=create_app(WithUsage()))
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            return await client.post("/score", json=REQUEST)
+
+    response = asyncio.run(request())
+    assert response.status_code == 200
+    assert response.headers["X-Input-Tokens"] == "42"
+    assert response.headers["X-Output-Tokens"] == "14"
+    assert "X-Cost-USD" not in response.headers
+
+
+def test_uses_hosted_fallback_but_does_not_invent_tokens_for_failed_local_attempts() -> None:
+    from services.scorer.judge import CompletionReceipt
+
+    class Unavailable:
+        model = "local-test-fake"
+
+        async def complete(self, system: str, prompt: str) -> str:
+            raise httpx.ConnectError("Synthetic local transport failure.")
+
+    class Hosted:
+        model = "hosted-test-fake"
+
+        async def complete(self, system: str, prompt: str) -> CompletionReceipt:
+            return CompletionReceipt(
+                '{"score":4.5,"confidence":0.7,"evidence_ids":["card:1#c0"],"reason":"Fixture."}',
+                (42, 14),
+            )
+
+    async def request() -> httpx.Response:
+        transport = httpx.ASGITransport(app=create_app(Unavailable(), Hosted()))
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            return await client.post("/score", json=REQUEST)
+
+    response = asyncio.run(request())
+    assert response.status_code == 200
+    assert response.json()["model"] == "hosted-test-fake"
+    assert "X-Input-Tokens" not in response.headers
+    assert "X-Output-Tokens" not in response.headers
+
+
+def test_fixed_tools_relay_rejects_unapproved_call_and_preserves_real_receipt() -> None:
+    from fastapi import FastAPI
+
+    from services.scorer.judge import GROQ_MODEL, CompletionReceipt
+    from services.scorer.relay import RELAY_ROUTE, ToolsRelay
+    from services.tools.hosted_scoring import hosted_scoring_router
+
+    calls: list[str] = []
+
+    class HostedFixture:
+        model = GROQ_MODEL
+
+        async def complete(self, system: str, prompt: str) -> CompletionReceipt:
+            calls.append(prompt)
+            return CompletionReceipt(
+                '{"score":4.5,"confidence":0.7,"evidence_ids":["card:1#c0"],"reason":"Fixture."}',
+                (42, 14),
+            )
+
+    async def run() -> None:
+        secret = "fixture relay secret for controlled request only"
+        tools = FastAPI()
+        tools.include_router(hosted_scoring_router(HostedFixture(), secret))
+        transport = httpx.ASGITransport(app=tools)
+        async with httpx.AsyncClient(transport=transport, base_url="http://tools") as client:
+            denied = await client.post(RELAY_ROUTE, json=REQUEST)
+        assert denied.status_code == 403
+        assert calls == []
+        relay = ToolsRelay(secret, transport=transport)
+        scorer = create_app(None, hosted=relay)
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=scorer), base_url="http://scorer",
+        ) as client:
+            response = await client.post("/score", json=REQUEST)
+        assert response.status_code == 200 and response.json()["model"] == GROQ_MODEL
+        assert response.headers["X-Input-Tokens"] == "42"
+        assert response.headers["X-Output-Tokens"] == "14"
+        assert "X-Cost-USD" not in response.headers
+        assert len(calls) == 1
+
+    asyncio.run(run())
+
+
+def test_relay_env_does_not_accept_a_secret_alone(monkeypatch: pytest.MonkeyPatch) -> None:
+    from services.scorer.relay import relay_from_environment
+
+    monkeypatch.setenv("SCORER_RELAY_TOKEN", "test-fixture-with-sufficient-token-length")
+    monkeypatch.delenv("SCORER_HOSTED_POLICY", raising=False)
+    assert relay_from_environment() is None
+    monkeypatch.setenv("SCORER_HOSTED_POLICY", "groq-free-confirmed")
+    assert relay_from_environment() is not None
+    monkeypatch.setenv("SCORER_RELAY_TOKEN", "unsafe-short")
+    assert relay_from_environment() is None

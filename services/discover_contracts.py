@@ -1,5 +1,6 @@
 from enum import StrEnum
 from typing import Annotated, Literal
+from uuid import UUID
 
 from pydantic import Field
 
@@ -44,6 +45,7 @@ class OverlapReview(Contract):
 class DiscoverRequest(Contract):
     profile: Profile
     niche: NicheId | None = None
+    approve_deep_search: bool = False
 
 
 class NicheSignals(Contract):
@@ -83,7 +85,35 @@ class RankedIdea(IdeaCandidate):
     verdict_preview: VerdictCard
 
 
+class DebateRound(Contract):
+    round: Annotated[int, Field(ge=1, le=3)]
+    proposals_reviewed: Annotated[int, Field(ge=0)]
+    cited_gap_ids: list[str]
+    comparison_ids_checked: list[str]
+    rejected_titles: list[str]
+    survivor_titles: list[str]
+
+
+class DeepSearchStatus(Contract):
+    approval_required: bool = False
+    approved: bool = False
+    lookups_used: Annotated[int, Field(ge=0, le=2)] = 0
+    lookup_limit: Annotated[int, Field(ge=0, le=2)] = 0
+
+
+class DiscoveryToolCall(Contract):
+    service: str
+    operation: str
+    status: Literal["started", "completed", "failed"]
+    duration_ms: Annotated[float, Field(ge=0)] | None
+
+
 class RankedDiscoverResult(Contract):
+    trace_id: UUID | None = None
+    debate: Annotated[list[DebateRound], Field(max_length=3)] = Field(default_factory=list)
+    deep_search: DeepSearchStatus = Field(default_factory=DeepSearchStatus)
+    tool_calls: list[DiscoveryToolCall] = Field(default_factory=list)
+    model_calls: Literal[0] = 0
     profile: Profile
     candidates: list[RankedIdea]
     rejected: list[IdeaCandidate] = Field(default_factory=list)
@@ -107,12 +137,20 @@ class DiscoverComplete(Contract):
     result: RankedDiscoverResult
 
 
+class DiscoverToolUpdate(Contract):
+    type: Literal["tool"] = "tool"
+    tool_call: DiscoveryToolCall
+    model_calls: Literal[0] = 0
+
+
 class DiscoverFailed(Contract):
     type: Literal["failed"] = "failed"
     message: str = DISCOVER_UNAVAILABLE
 
 
-DiscoverEvent = Annotated[DiscoverProgress | DiscoverComplete | DiscoverFailed, Field(discriminator="type")]
+DiscoverEvent = Annotated[
+    DiscoverProgress | DiscoverComplete | DiscoverFailed | DiscoverToolUpdate, Field(discriminator="type"),
+]
 
 
 def discover_event_frame(event: DiscoverEvent) -> str:

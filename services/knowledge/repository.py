@@ -1,9 +1,10 @@
+from datetime import datetime
 from pathlib import Path
 
 import httpx
 import psycopg
 from psycopg.types.json import Jsonb
-from pydantic import TypeAdapter
+from pydantic import BaseModel, TypeAdapter
 
 from services.cache import ResultCache, cache_key
 from services.evidence_contracts import CollectionReport, EvidenceCard, SearchQuery
@@ -117,6 +118,20 @@ LIMIT %s
 """
 
 
+class SourceCoverage(BaseModel):
+    source: str
+    cards: int
+    curated_cards: int
+    oldest_published_at: datetime
+    latest_published_at: datetime
+    latest_collected_at: datetime
+
+
+class CorpusCoverage(BaseModel):
+    total_cards: int
+    sources: list[SourceCoverage]
+
+
 class EvidenceRepository:
     def __init__(
         self, database_url: str, cache: ResultCache | None = None, embeddings: Embeddings | None = None,
@@ -146,17 +161,45 @@ class EvidenceRepository:
                 VALUES (%s, %s, %s)
                 ON CONFLICT (card_id) DO UPDATE
                 SET published_at = EXCLUDED.published_at, payload = EXCLUDED.payload
+                WHERE (evidence_cards.published_at, evidence_cards.payload)
+                    IS DISTINCT FROM (EXCLUDED.published_at, EXCLUDED.payload)
                 """,
                 [
                     (card.card_id, card.published_at, Jsonb(card.model_dump(mode="json")))
                     for card in sorted(unique.values(), key=lambda item: item.card_id)
                 ],
             )
-            connection.execute("UPDATE evidence_search_revision SET revision = gen_random_uuid()")
+            if cursor.rowcount > 0:
+                connection.execute("UPDATE evidence_search_revision SET revision = gen_random_uuid()")
             row = connection.execute("SELECT count(*) FROM evidence_cards").fetchone()
             if row is None or not isinstance(row[0], int):
                 raise RuntimeError("Could not count evidence cards.")
             return CollectionReport(saved=len(unique), total=row[0])
+
+    def coverage(self) -> CorpusCoverage:
+        with self.connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT payload ->> 'source', count(*), count(*) FILTER (WHERE card_id LIKE 'ph-curated:%'),
+                       min(published_at), max(published_at),
+                       max((payload ->> 'collected_at')::timestamptz)
+                FROM evidence_cards
+                GROUP BY payload ->> 'source'
+                ORDER BY count(*) DESC, payload ->> 'source'
+                """
+            ).fetchall()
+        sources = [
+            SourceCoverage.model_validate(dict(zip(
+                (
+                    "source", "cards", "curated_cards", "oldest_published_at",
+                    "latest_published_at", "latest_collected_at",
+                ),
+                row,
+                strict=True,
+            )))
+            for row in rows
+        ]
+        return CorpusCoverage(total_cards=sum(source.cards for source in sources), sources=sources)
 
     def search(self, search: SearchQuery) -> tuple[list[EvidenceCard], str, str]:
         embeddings = self.embeddings if search.strategy == "hybrid" else None
@@ -179,16 +222,18 @@ class EvidenceRepository:
         cards = [EvidenceCard.model_validate(row[0]) for row in rows]
         strategy = "keyword"
         if embeddings is not None:
-            semantic = self.semantic_search(search.query, params, embeddings, 4 * search.limit) if cards else []
+            semantic = self.semantic_search(search.query, params, embeddings, 4 * search.limit)
             if semantic:
                 cards = rerank(cards, semantic, search.limit)
                 strategy = "hybrid"
             else:
                 key = None
         cards = cards[:search.limit]
+        cache_status = "bypass"
         if self.cache is not None and key is not None:
             self.cache.write(key, CARDS.dump_json(cards))
-        return cards, "miss" if key is not None else "bypass", strategy
+            cache_status = "miss"
+        return cards, cache_status, strategy
 
     def semantic_search(
         self, query: str, params: dict[str, object], embeddings: Embeddings, limit: int,

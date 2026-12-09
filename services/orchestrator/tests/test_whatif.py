@@ -34,7 +34,13 @@ def posts(_: httpx.Request) -> httpx.Response:
 
 def test_applying_a_proposed_change_saves_a_new_version_and_validates_it() -> None:
     async def exercise() -> None:
-        transport = validate_gateway(httpx.ASGITransport(app=verdict_app), httpx.MockTransport(posts))
+        evidence_searches = []
+
+        def record_search(request: httpx.Request) -> httpx.Response:
+            evidence_searches.append(request.content)
+            return posts(request)
+
+        transport = validate_gateway(httpx.ASGITransport(app=verdict_app), httpx.MockTransport(record_search))
         async with httpx.AsyncClient(base_url="http://gateway", transport=transport) as client:
             await client.post("/auth/register", json={"email": "w@example.com", "password": "passphrase for what-if"})
             idea = (await client.post("/ideas", json=DRAFT)).json()
@@ -60,7 +66,7 @@ def test_applying_a_proposed_change_saves_a_new_version_and_validates_it() -> No
             assert forged.status_code == 422
             assert (await client.post(path, json=edit | {"run_id": str(uuid4())})).status_code == 404
 
-            revised = edit | {"target_users": "Lab partners at one university", "build_tasks": [{"name": "Build", "hours": 60}]}
+            revised = edit | {"build_tasks": [{"name": "Build", "hours": 60}]}
             applied = await client.post(path, json=revised)
             assert applied.status_code == 201
             saved = applied.json()
@@ -70,6 +76,11 @@ def test_applying_a_proposed_change_saves_a_new_version_and_validates_it() -> No
             assert (origin["dimension"], origin["projected_score"]) == (change["dimension"], change["new_score"])
 
             second = (await client.get(f"/runs/{saved['run_id']}")).json()
+            assert len(evidence_searches) == 1  # Same title/problem/users: reuse evidence.
+            old_scores = {score["dimension"]: score for score in card["scores"]}
+            new_scores = {score["dimension"]: score for score in second["verdict"]["scores"]}
+            assert all(old_scores[key] == score for key, score in new_scores.items() if key != "feasibility")
+            assert new_scores["feasibility"] != old_scores["feasibility"]
             assert second["status"] == "completed" and second["idea"]["version"] == 2
             assert second["idea"]["whatif"] == origin
             assert second["verdict"]["version"] == 2 and second["verdict"]["run_id"] != run_id
