@@ -22,6 +22,7 @@ from services.validation_contracts import (
     RunHistory,
     TerminalRun,
     ValidationRun,
+    WorkflowTrace,
 )
 from services.verdict.contracts import Profile
 
@@ -177,6 +178,24 @@ def create_app(repository: ProfileStore, runs: RunStore, ideas: IdeaStore) -> Fa
         if run is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Validation run was not found.")
         return run
+
+    @api.put("/runs/{run_id}/trace", status_code=status.HTTP_204_NO_CONTENT, response_class=Response)
+    def save_trace(run_id: UUID, trace: WorkflowTrace, x_run_owner: RunOwner = None) -> Response:
+        owner = require_idea_owner(x_run_owner)
+        if trace.run_id != run_id:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Trace belongs to a different run.")
+        if not runs.save_trace(owner, trace):
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "A writable validation trace was not found.")
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    @api.get("/runs/{run_id}/trace", response_model_exclude_none=True)
+    def get_trace(run_id: UUID, response: Response, x_run_owner: RunOwner = None) -> WorkflowTrace:
+        owner = require_idea_owner(x_run_owner)
+        response.headers["Cache-Control"] = "no-store"
+        trace = runs.read_trace(owner, run_id)
+        if trace is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Validation trace was not found.")
+        return trace
 
     @api.get("/runs")
     def history(x_run_owner: RunOwner = None, before: UUID | None = None) -> RunHistory:

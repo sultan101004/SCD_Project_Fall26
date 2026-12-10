@@ -1,0 +1,42 @@
+{
+  "idea-validator": {
+    "build": 2,
+    "result": "FAILURE",
+    "pipeline_revision": "5439106daf1c1aa9d553cc3303d3dd6010d6e0ac",
+    "observed_card_count": 5852,
+    "metrics": {
+      "queries": 25,
+      "recall_at_5": 0.0241,
+      "precision_at_5": 0.176,
+      "hit_rate_at_5": 0.72,
+      "mrr": 0.3124,
+      "mean_sources_in_results": 2.08,
+      "queries_with_no_relevant_result": [
+        "q05",
+        "q12",
+        "q20"
+      ],
+      "query_set_sha256": "ee825f9050a454b64f5be17be68736c6284f09d5a46362e73ed9191b5514962c"
+    },
+    "failure": "Retrieval quality dropped: recall_at_5 fell from 0.0757 to 0.0241; precision_at_5 fell from 0.608 to 0.176; hit_rate_at_5 fell from 1.0 to 0.72; mrr fell from 0.76 to 0.3124"
+  },
+  "idea-completion": {
+    "build": 3,
+    "result": "SUCCESS",
+    "pipeline_revision": "5439106daf1c1aa9d553cc3303d3dd6010d6e0ac",
+    "observed_card_count": 1606,
+    "metrics": {
+      "queries": 25,
+      "recall_at_5": 0.0751,
+      "precision_at_5": 0.6,
+      "hit_rate_at_5": 1.0,
+      "mrr": 0.76,
+      "mean_sources_in_results": 2.08,
+      "queries_with_no_relevant_result": [],
+      "retrieval_strategies": [
+        "keyword"
+      ],
+      "query_set_sha256": "ee825f9050a454b64f5be17be68736c6284f09d5a46362e73ed9191b5514962c"
+    }
+  }
+}

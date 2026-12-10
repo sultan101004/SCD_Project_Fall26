@@ -44,6 +44,14 @@ class GapSignal(Contract):
     evidence: EvidenceCard
 
 
+class NicheMarketSignal(Contract):
+    status: Literal["rising", "flat", "falling", "saturated", "insufficient_evidence"]
+    reason: str
+    recent_distinct_projects: int
+    recent_gap_authors: int
+    recent_project_sources: list[str]
+
+
 class Niche(Contract):
     niche: NicheId
     title: str
@@ -53,6 +61,7 @@ class Niche(Contract):
     truncated: bool
     evidence: list[EvidenceCard]
     gap_signals: list[GapSignal]
+    market_signal: NicheMarketSignal | None = None
 
 
 class NicheReport(Contract):

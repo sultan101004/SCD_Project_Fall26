@@ -13,17 +13,58 @@
       <a href="/">Idea Validator</a>
     </div>
   </header>
-  <main class="shell workspace">
+  <main class="shell workspace operations">
     <div class="intro">
       <h1>Workflow operations</h1>
-      <p>Step counts and average latency for the running orchestrator.</p>
+      <p>Inspect validation traces, retrieval drift, and evidence coverage.</p>
     </div>
+    <section class="surface" id="run-activity-panel" aria-labelledby="trace-title">
+      <h2 id="trace-title">Validation trace</h2>
+      <form id="trace-form">
+        <label for="trace-id">Validation run ID</label>
+        <div class="discover-search">
+          <input id="trace-id" required maxlength="36" spellcheck="false" autocomplete="off">
+          <button type="submit" class="secondary">Open trace</button>
+        </div>
+      </form>
+      <p id="trace-status" class="hint" role="status"></p>
+      <div id="operations-activity" hidden></div>
+    </section>
+    <section class="surface" aria-labelledby="drift-title">
+      <header class="activity-heading">
+        <h2 id="drift-title">Retrieval drift</h2>
+        <span class="pill" id="drift-gate" hidden></span>
+      </header>
+      <p id="drift-status" class="hint" role="status">Loading the latest benchmark…</p>
+      <table id="drift-table" class="comparison-table" hidden>
+        <thead><tr><th scope="col">Measure</th><th scope="col">Baseline</th><th scope="col">Latest</th><th scope="col">Change</th></tr></thead>
+        <tbody id="drift-body"></tbody>
+      </table>
+      <ul id="drift-regressions" class="hint" hidden></ul>
+      <p id="drift-misses" class="hint" hidden></p>
+    </section>
     <section class="surface">
       <p id="metrics-status" role="status">Loading workflow measurements…</p>
       <table id="metrics-table" class="comparison-table" hidden>
         <caption>Discover and Validate steps</caption>
         <thead><tr><th scope="col">Workflow</th><th scope="col">Step</th><th scope="col">Outcome</th><th scope="col">Calls</th><th scope="col">Mean (ms)</th></tr></thead>
         <tbody id="metrics-body"></tbody>
+      </table>
+    </section>
+    <section class="surface">
+      <h2>Evidence coverage</h2>
+      <p id="coverage-status" role="status">Loading coverage…</p>
+      <table id="coverage-table" class="comparison-table" hidden>
+        <thead><tr><th>Source</th><th>Cards</th><th>Curated</th><th>Latest published</th><th>Latest collected</th></tr></thead>
+        <tbody id="coverage-body"></tbody>
+      </table>
+    </section>
+    <section class="surface">
+      <h2>Tool cache and rate limits</h2>
+      <p id="tools-status" role="status">Loading counters…</p>
+      <table id="tools-table" class="comparison-table" hidden>
+        <thead><tr><th>Source</th><th>Status</th><th>Hits/Misses</th><th>429/Errors</th><th>Backoff</th><th>Robots denials</th><th>Sanitized lines</th></tr></thead>
+        <tbody id="tools-body"></tbody>
       </table>
     </section>
   </main>

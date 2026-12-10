@@ -114,6 +114,14 @@ class Evidence(Contract):
     quote: Annotated[str, Field(min_length=1, max_length=1600)] | None = None
 
 
+class ModelJudgment(Contract):
+    score: ScoreValue
+    confidence: Confidence
+    evidence_ids: Annotated[list[Label], Field(min_length=1, max_length=12)]
+    reason: Annotated[str, Field(min_length=1, max_length=500)]
+    model: Label
+
+
 class DimensionScore(Contract):
     dimension: Dimension
     score: ScoreValue | None

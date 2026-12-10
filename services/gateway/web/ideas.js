@@ -43,6 +43,8 @@ function renderIdea(version) {
   byId("idea-label").textContent = original ? `Your idea · Version ${version.version}` : "Sample idea";
   byId("idea-title").textContent = version?.title ?? example.title;
   byId("idea-description").textContent = version?.problem ?? example.description;
+  byId("sample-evidence-note").hidden = original;
+  byId("validate-action").textContent = original ? "Run validation" : "Run sample validation";
   byId("idea-users-row").hidden = !original;
   byId("idea-users").textContent = version?.target_users ?? "";
   const estimate = original ? sumHours(version.build_tasks) : example.estimated_hours;

@@ -9,7 +9,9 @@ WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 COPY --from=build /install /usr/local
 COPY services/verdict/contracts.py services/verdict/
-COPY services/validation_contracts.py services/evidence_contracts.py services/
+COPY services/validation_contracts.py services/evidence_contracts.py services/scoring_contracts.py services/
+COPY services/scorer/judge.py services/scorer/relay.py services/scorer/
+COPY rubrics/*.json rubrics/
 COPY services/tools/*.py services/tools/
 USER 10001:10001
 EXPOSE 8000

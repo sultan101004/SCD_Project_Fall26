@@ -3,7 +3,8 @@ WORKDIR /app
 COPY services/verdict/requirements.txt services/verdict/
 COPY services/requirements-postgres.txt services/
 COPY services/requirements-cache.txt services/
-RUN pip install --no-cache-dir --prefix=/install -r services/verdict/requirements.txt -r services/requirements-postgres.txt -r services/requirements-cache.txt
+COPY services/requirements-client.txt services/
+RUN pip install --no-cache-dir --prefix=/install -r services/requirements-client.txt -r services/requirements-postgres.txt -r services/requirements-cache.txt
 
 FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 WORKDIR /app

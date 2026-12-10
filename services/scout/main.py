@@ -1,6 +1,7 @@
 import argparse
 import logging
 import os
+from collections import Counter
 from datetime import UTC, datetime
 from itertools import product
 from pathlib import Path
@@ -8,6 +9,13 @@ from pathlib import Path
 import httpx
 from pydantic import HttpUrl, TypeAdapter
 
+from eval.retrieval.evaluate import (
+    DEFAULT_BASELINE,
+    DEFAULT_QUERIES,
+    compare_with_baseline,
+    measure,
+    publish_report,
+)
 from services.evidence_contracts import (
     GITHUB_TOPICS,
     HACKER_NEWS_THEMES,
@@ -111,29 +119,30 @@ def collect_hacker_news_search(tools: httpx.Client, collected_at: datetime, dept
 
 
 def collect_product_hunt(tools: httpx.Client, collected_at: datetime) -> list[EvidenceCard]:
-    cards: dict[int, EvidenceCard] = {}
-    for topic in PRODUCT_HUNT_TOPICS:
+    launches: dict[int, ProductHuntLaunch] = {}
+    scan_topics = True
+    try:
+        feed = tools.get("/producthunt/feed").raise_for_status()
+        launches.update((launch.id, launch) for launch in LAUNCH_SCHEMA.validate_json(feed.content))
+        scan_topics = feed.headers.get("X-Product-Hunt-Topics") != "disabled"
+    except (httpx.HTTPError, ValueError) as exc:
+        logger.warning("Could not collect the Product Hunt public feed (%s).", type(exc).__name__)
+
+    for topic in PRODUCT_HUNT_TOPICS if scan_topics else ():
         try:
             result = tools.get(f"/producthunt/posts/{topic}").raise_for_status()
-            launches = LAUNCH_SCHEMA.validate_json(result.content)
+            launches.update((launch.id, launch) for launch in LAUNCH_SCHEMA.validate_json(result.content))
         except (httpx.HTTPError, ValueError) as exc:
             logger.warning("Could not collect the Product Hunt %s topic (%s).", topic, type(exc).__name__)
-            continue
-        for launch in launches:
-            card_id = f"ph:{launch.id}"
-            cards[launch.id] = EvidenceCard(
-                card_id=card_id,
-                evidence_id=f"{card_id}#c0",
-                title=launch.title,
-                quote=launch.description or None,
-                source="producthunt",
-                independence_key=launch.independence_key,
-                project_key=launch.project_key,
-                url=launch.url,
-                published_at=launch.published_at,
-                collected_at=collected_at,
-            )
-    return list(cards.values())
+    return [
+        EvidenceCard(
+            card_id=f"ph:{launch.id}", evidence_id=f"ph:{launch.id}#c0",
+            title=launch.title, quote=launch.description or None, source="producthunt",
+            independence_key=launch.independence_key, project_key=launch.project_key,
+            url=launch.url, published_at=launch.published_at, collected_at=collected_at,
+        )
+        for launch in launches.values()
+    ]
 
 
 def collect(tool_url: str, per_feed: int, source: str, depth: int) -> list[EvidenceCard]:
@@ -191,21 +200,34 @@ def main() -> None:
     )
     parser.add_argument("--snapshot", type=Path, help="also write the collected cards to this JSON Lines file")
     parser.add_argument("--from-snapshot", type=Path, help="load cards from a snapshot instead of the internet")
+    parser.add_argument("--publish-drift", action="store_true", help="measure and publish retrieval quality after ingestion")
     options = parser.parse_args()
     knowledge_url = os.environ.get("KNOWLEDGE_URL", "http://127.0.0.1:8004")
     try:
         if options.from_snapshot is not None:
-            report = save(knowledge_url, read_snapshot(options.from_snapshot))
+            cards = read_snapshot(options.from_snapshot)
+            origin = "local snapshot; not a live collection"
         else:
             cards = collect(
                 os.environ.get("TOOL_URL", "http://127.0.0.1:8005"), options.per_feed, options.source, options.depth
             )
             if options.snapshot is not None and cards:
                 write_snapshot(options.snapshot, cards)
-            report = save(knowledge_url, cards)
+            origin = "live tool collection"
+        report = save(knowledge_url, cards)
     except (httpx.HTTPError, ValueError) as exc:
         raise SystemExit(f"Evidence collection could not finish: {exc}") from exc
     print(f"Saved {report.saved} public evidence cards. The knowledge base has {report.total} cards.")
+    counts = Counter(card.source for card in cards)
+    breakdown = ", ".join(f"{source}={counts[source]}" for source in SOURCES[1:])
+    print(f"Evidence provenance ({origin}): {breakdown}.")
+    if options.publish_drift:
+        try:
+            comparison = compare_with_baseline(measure(knowledge_url, DEFAULT_QUERIES), DEFAULT_BASELINE)
+            publish_report(knowledge_url, comparison)
+        except (httpx.HTTPError, OSError, ValueError) as exc:
+            raise SystemExit(f"Could not publish retrieval drift: {exc}") from exc
+        print(comparison.model_dump_json())
 
 
 if __name__ == "__main__":

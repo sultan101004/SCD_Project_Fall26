@@ -54,6 +54,7 @@
           <p class="label" id="idea-label">Sample idea</p>
           <h2 id="idea-title">Loading example…</h2>
           <p class="idea-problem" id="idea-description"></p>
+          <p id="sample-evidence-note">This worked example uses fictional evidence. Choose Find ideas to see public sources.</p>
           <p class="estimate" id="idea-users-row" hidden><strong>Target users</strong> <span id="idea-users"></span></p>
           <p class="estimate" id="idea-estimate" hidden>
             <strong id="estimated-hours"></strong> estimated build hours
@@ -76,8 +77,15 @@
             <input id="hours" name="available_hours" type="number" min="0" step="any" required
                    aria-describedby="hours-hint">
             <p class="hint" id="hours-hint">Your total hours across the whole project.</p>
+            <div id="scoring-approval" hidden>
+              <label class="scoring-consent">
+                <input id="approve-hosted-scoring" type="checkbox">
+                Approve hosted scoring for this run
+              </label>
+              <p class="hint" id="scoring-budget-hint"></p>
+            </div>
             <div class="profile-actions">
-              <button id="validate-button" type="submit">Run validation <span aria-hidden="true">→</span></button>
+              <button id="validate-button" type="submit"><span id="validate-action">Run sample validation</span> <span aria-hidden="true">→</span></button>
               <button class="secondary" id="save-profile-button" type="submit">Save profile</button>
             </div>
             <div class="discover-controls">
@@ -114,6 +122,8 @@
           <span class="pill" id="verdict-badge" hidden></span>
         </header>
         <p id="run-status" class="status-message" role="status" hidden></p>
+        <p class="hint" id="live-trace-link" hidden><a target="_blank" rel="noopener">Open trace in Operations</a></p>
+        <div id="validation-activity" hidden></div>
         <div class="empty" id="empty-state">
           <p>Your verdict will appear here after you run validation.</p>
           <p>The engine checks the evidence, your hours, risk, and existing alternatives before it calculates a score.</p>
@@ -150,6 +160,11 @@
           <h3>Dimension scores</h3>
           <p class="hint" id="score-hint"></p>
           <div id="dimension-scores"></div>
+          <details class="detail" id="run-trace-section" hidden>
+            <summary>Run trace</summary>
+            <p class="hint" id="run-trace-status" role="status"></p>
+            <ol id="run-trace-list"></ol>
+          </details>
           <details class="detail" id="challenges-section" open hidden>
             <summary>Challenges</summary>
             <ul id="challenges-list"></ul>
@@ -174,10 +189,16 @@
         <p id="discover-profile" class="hint run-profile"></p>
         <p id="discover-status" class="status-message" role="status"></p>
         <p id="discover-error" class="form-error" role="alert"></p>
-        <details id="discover-progress" class="detail" hidden>
-          <summary>Run progress</summary>
-          <ol id="discover-steps" class="discover-steps"></ol>
+        <div id="discover-activity" hidden></div>
+        <details id="discover-debate" class="detail" hidden>
+          <summary>Agent debate</summary>
+          <p id="discover-trace" class="hint"></p>
+          <ol id="discover-debate-rounds"></ol>
         </details>
+        <div id="discover-deep-search" class="detail" hidden>
+          <p id="discover-deep-search-note" role="status"></p>
+          <button type="button" class="secondary" id="discover-deep-search-approve">Run deep search</button>
+        </div>
         <p id="discover-sign-in" class="hint" hidden>Sign in to open and save a draft.</p>
         <ol id="discover-candidates" class="discover-list" hidden></ol>
         <details id="discover-exclusions" class="detail" hidden>

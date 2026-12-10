@@ -2,10 +2,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
+import pytest
 from pydantic import HttpUrl
 
 from services.evidence_contracts import GITHUB_TOPICS, EvidenceCard
 from services.scout.main import (
+    collect,
     collect_github,
     collect_hacker_news_search,
     collect_product_hunt,
@@ -62,3 +64,64 @@ def test_search_and_repository_pages_are_requested_up_to_the_depth() -> None:
     assert {page for kind, page in paths if kind == "github"} == {"1", "2"}
     assert {page for kind, page in paths if kind == "hn"} == {"0", "1"}
     assert len([1 for kind, _ in paths if kind == "github"]) == 2 * len(GITHUB_TOPICS)
+
+
+def test_failed_source_does_not_discard_other_source_cards(monkeypatch: pytest.MonkeyPatch) -> None:
+    paths: list[str] = []
+    repository = {
+        "id": 321,
+        "title": "Study helper",
+        "description": "Organize weekly plans.",
+        "independence_key": "github:1",
+        "project_key": "github.com/owner/study",
+        "url": "https://github.com/owner/study",
+        "published_at": "2026-06-04T03:20:10Z",
+    }
+    story = {
+        "id": 100,
+        "title": "Show HN: Local planner",
+        "text": "A public description",
+        "independence_key": "hackernews:100",
+        "project_key": "github.com/another/plan",
+        "published_at": "2026-06-04T03:20:10Z",
+    }
+
+    def tools(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        paths.append(path)
+        if path.startswith("/producthunt/"):
+            return httpx.Response(503)
+        if path.startswith("/github/"):
+            return httpx.Response(200, json=[repository])
+        if path == "/hn/feeds/ask":
+            return httpx.Response(503)
+        if path == "/hn/feeds/show":
+            return httpx.Response(200, json=[story["id"]])
+        if path == "/hn/items/100":
+            return httpx.Response(200, json=story)
+        return httpx.Response(200, json=[])
+
+    client = httpx.Client(base_url="http://tools", transport=httpx.MockTransport(tools))
+    monkeypatch.setattr(httpx, "Client", lambda **_: client)
+    cards = collect("http://tools", per_feed=1, source="all", depth=1)
+
+    assert {card.card_id for card in cards} == {"hn:100", "gh:321"}
+    assert "/hn/items/100" in paths
+    assert any(path.startswith("/producthunt/") for path in paths)
+
+
+def test_product_hunt_tokenless_feed_skips_topic_endpoints() -> None:
+    paths = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        paths.append(request.url.path)
+        return httpx.Response(200, json=[{
+            "id": 7, "title": "Planner", "description": "A public feed launch.",
+            "independence_key": "producthunt:public", "project_key": None,
+            "url": "https://www.producthunt.com/products/planner", "published_at": "2026-01-02T03:04:05Z",
+        }], headers={"X-Product-Hunt-Topics": "disabled"})
+
+    with httpx.Client(base_url="http://tools", transport=httpx.MockTransport(respond)) as client:
+        card, = collect_product_hunt(client, datetime.now(UTC))
+    assert card.card_id == "ph:7"
+    assert paths == ["/producthunt/feed"]

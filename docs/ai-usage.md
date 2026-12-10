@@ -167,3 +167,24 @@
 - **Request** — Finish the assignment and diagnose the Groq key prompt.
 - **AI contribution** — Added versioned rubrics, persisted verdict inputs, a replay and calibration CLI, and Redis caches. Corrected recall@5 and ran the retrieval drift comparison on the existing queries.
 - **Student changes and rationale** — Pending student review. Held-out judgments and signatures require the named students.
+
+## 2026-12-07 · Hybrid search, replay and verification
+
+- **Tool** — Codex
+- **Request** — Continue the remaining project work and record actual screenshots in the report.
+- **AI contribution** — Implemented and evaluated hybrid retrieval, extended Discover plans, added explicit hosted run approval and a call cap, saved upstream inputs for replay, and added an interactive held-out review command. Ran a live Jenkins gateway check with a deliberately failed build and a successful build, and recorded the terminal and browser evidence in the report.
+- **Student changes and rationale** — Pending student review. Both students should check the retrieval relevance judgments and independently review the held-out labels.
+
+## 2026-12-10 · Rubric rehearsal
+
+- **Tool** — Codex
+- **Request** — Compare the project with the semester demo rubric and close gaps before the demonstration.
+- **AI contribution** — Integrated bounded Discover debate and deep-search approval, parallel scoring roles, owner-only run traces, evidence coverage and tool counters, Free-plan hosted relay, model-serving and calibration tools, and Kubernetes test scripts. Ran the hard gates on the Kubernetes deployment and captured the browser evidence. Rebuilt the report within the page limit.
+- **Student changes and rationale** — Sultan created a fresh Groq Free key and ran the first real scoring pilot. Student-held-out review and contribution sign-off are pending.
+
+## 2026-12-10 · Live collection and release rehearsal
+
+- **Tool** — Codex
+- **Request** — Finish the remaining training, calibration, collection, and delivery work.
+- **AI contribution** — Added and ran the official Product Hunt public feed collector, exercised a credentialed local Jenkins release, and generated synthetic label and calibration fixtures with explicit provenance. Updated the report with original terminal captures.
+- **Student review** — The fixture checks are automated. No student judgment or reviewer identity was assigned.

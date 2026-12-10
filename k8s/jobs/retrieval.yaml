@@ -32,6 +32,7 @@ spec:
         - http://knowledge:8000
         - --output
         - /tmp/retrieval.json
+        - --publish
         env:
         - name: TOOL_URL
           value: http://tools:8000

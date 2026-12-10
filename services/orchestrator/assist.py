@@ -1,6 +1,7 @@
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
+from itertools import islice
 
 import httpx
 
@@ -20,16 +21,16 @@ def blend(baseline: DimensionScore, judgment: ModelJudgment, supplied: set[str])
     """Combine the rules score with the model's judgment. Code decides the number, never the model alone."""
     if baseline.score is None:
         return baseline
-    cited = [identifier for identifier in judgment.evidence_ids if identifier in supplied]
-    if not cited:
+    cited = list(dict.fromkeys(judgment.evidence_ids))
+    if not cited or not set(cited) <= supplied:
         return baseline
     gap = abs(judgment.score - baseline.score)
     if gap <= AGREEMENT:
         confidence = min(0.9, baseline.confidence + 0.1)
-        note = f"Model judgment agrees ({judgment.score:g}) · {judgment.reason}"
+        note = f"Model judgment agrees ({judgment.score:g}). See the cited evidence."
     else:
         confidence = max(0.0, min(baseline.confidence, judgment.confidence) - (0.15 if gap > DISAGREEMENT else 0.0))
-        note = f"Model judgment differs ({judgment.score:g} against {baseline.score:g} from rules) · {judgment.reason}"
+        note = f"Model judgment differs ({judgment.score:g} against {baseline.score:g} from rules). See the cited evidence."
     return baseline.model_copy(update={
         "score": round_half((baseline.score + judgment.score) / 2),
         "confidence": round(confidence, 2),
@@ -41,14 +42,20 @@ def blend(baseline: DimensionScore, judgment: ModelJudgment, supplied: set[str])
     })
 
 
-async def assist_scores(request: VerdictRequest, idea: IdeaVersion, evidence: list[Evidence], judge: Judge) -> VerdictRequest:
+async def assist_scores(
+    request: VerdictRequest, idea: IdeaVersion, evidence: list[Evidence], judge: Judge, *, max_calls: int = 6,
+) -> VerdictRequest:
     scored_idea = ScoredIdea(
         title=idea.title, problem=idea.problem, target_users=idea.target_users, estimated_hours=idea.estimated_hours
     )
     supplied = {item.evidence_id for item in request.evidence}
+    eligible = (
+        score.dimension for score in request.scores if score.score is not None and score.model == "rules-based"
+    )
+    allowed = set(islice(eligible, max_calls))
 
     async def one(score: DimensionScore) -> DimensionScore:
-        if score.score is None or score.model != "rules-based":
+        if score.dimension not in allowed:
             return score
         by_id = {item.evidence_id: item for item in evidence}
         # Show the model what the rules cited first, then the rest of the retrieved results.

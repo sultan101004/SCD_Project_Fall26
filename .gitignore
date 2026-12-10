@@ -8,3 +8,9 @@ __pycache__/
 training/output/
 training/data/*-labelled.jsonl
 training/data/*-messages.jsonl
+training/data/*.lock
+output/synthetic-validation/
+
+training/data/train-human.jsonl
+training/data/review-human.jsonl
+output/section-e/*-probe.jsonl

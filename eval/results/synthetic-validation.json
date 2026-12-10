@@ -1,0 +1,134 @@
+{
+  "provenance": "Fictional rubric and verdict fixtures. No human reviewers or field observations.",
+  "training_fixture_labels": 300,
+  "automated_fixture_checks": 60,
+  "human_reviewed_count": 0,
+  "tuning_cases": 8,
+  "holdout_cases": 8,
+  "tuning": [
+    {
+      "rules_version": "m11@v2",
+      "matches": 6,
+      "expected_fixture_rows_predicted_columns": {
+        "GO": {
+          "GO": 1,
+          "PIVOT": 0,
+          "NO-GO": 0,
+          "INSUFFICIENT_EVIDENCE": 0
+        },
+        "PIVOT": {
+          "GO": 2,
+          "PIVOT": 1,
+          "NO-GO": 0,
+          "INSUFFICIENT_EVIDENCE": 0
+        },
+        "NO-GO": {
+          "GO": 0,
+          "PIVOT": 0,
+          "NO-GO": 3,
+          "INSUFFICIENT_EVIDENCE": 0
+        },
+        "INSUFFICIENT_EVIDENCE": {
+          "GO": 0,
+          "PIVOT": 0,
+          "NO-GO": 0,
+          "INSUFFICIENT_EVIDENCE": 1
+        }
+      }
+    },
+    {
+      "rules_version": "synthetic-go72@v1",
+      "matches": 8,
+      "expected_fixture_rows_predicted_columns": {
+        "GO": {
+          "GO": 1,
+          "PIVOT": 0,
+          "NO-GO": 0,
+          "INSUFFICIENT_EVIDENCE": 0
+        },
+        "PIVOT": {
+          "GO": 0,
+          "PIVOT": 3,
+          "NO-GO": 0,
+          "INSUFFICIENT_EVIDENCE": 0
+        },
+        "NO-GO": {
+          "GO": 0,
+          "PIVOT": 0,
+          "NO-GO": 3,
+          "INSUFFICIENT_EVIDENCE": 0
+        },
+        "INSUFFICIENT_EVIDENCE": {
+          "GO": 0,
+          "PIVOT": 0,
+          "NO-GO": 0,
+          "INSUFFICIENT_EVIDENCE": 1
+        }
+      }
+    }
+  ],
+  "selected_rules_version": "synthetic-go72@v1",
+  "holdout": {
+    "baseline": {
+      "rules_version": "m11@v2",
+      "matches": 7,
+      "expected_fixture_rows_predicted_columns": {
+        "GO": {
+          "GO": 2,
+          "PIVOT": 0,
+          "NO-GO": 0,
+          "INSUFFICIENT_EVIDENCE": 0
+        },
+        "PIVOT": {
+          "GO": 1,
+          "PIVOT": 1,
+          "NO-GO": 0,
+          "INSUFFICIENT_EVIDENCE": 0
+        },
+        "NO-GO": {
+          "GO": 0,
+          "PIVOT": 0,
+          "NO-GO": 3,
+          "INSUFFICIENT_EVIDENCE": 0
+        },
+        "INSUFFICIENT_EVIDENCE": {
+          "GO": 0,
+          "PIVOT": 0,
+          "NO-GO": 0,
+          "INSUFFICIENT_EVIDENCE": 1
+        }
+      }
+    },
+    "selected": {
+      "rules_version": "synthetic-go72@v1",
+      "matches": 8,
+      "expected_fixture_rows_predicted_columns": {
+        "GO": {
+          "GO": 2,
+          "PIVOT": 0,
+          "NO-GO": 0,
+          "INSUFFICIENT_EVIDENCE": 0
+        },
+        "PIVOT": {
+          "GO": 0,
+          "PIVOT": 2,
+          "NO-GO": 0,
+          "INSUFFICIENT_EVIDENCE": 0
+        },
+        "NO-GO": {
+          "GO": 0,
+          "PIVOT": 0,
+          "NO-GO": 3,
+          "INSUFFICIENT_EVIDENCE": 0
+        },
+        "INSUFFICIENT_EVIDENCE": {
+          "GO": 0,
+          "PIVOT": 0,
+          "NO-GO": 0,
+          "INSUFFICIENT_EVIDENCE": 1
+        }
+      }
+    }
+  },
+  "production_rules_changed": false
+}

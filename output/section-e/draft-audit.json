@@ -1,0 +1,25 @@
+{
+  "source_sha256": "ed69e6cf9f4e5d12cf293b2fcda2aeccef484aede5f3f77b5c17df55f659dbe4",
+  "draft_sha256": "114337277e542f2717192f1467ff18185da8b50b960a7e07d9c5b2ea93d6b648",
+  "counts": {
+    "valid_machine_label": 3,
+    "missing_label": 381
+  },
+  "examples": [
+    {
+      "idea_id": "producthunt:note-taker",
+      "dimension": "feasibility",
+      "status": "missing_label"
+    },
+    {
+      "idea_id": "producthunt:note-taker",
+      "dimension": "risk",
+      "status": "missing_label"
+    },
+    {
+      "idea_id": "producthunt:note-taker",
+      "dimension": "learning",
+      "status": "missing_label"
+    }
+  ]
+}

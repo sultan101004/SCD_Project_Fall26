@@ -1,15 +1,16 @@
 from datetime import datetime
 from decimal import Decimal
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import Field, HttpUrl
+from pydantic import AwareDatetime, Field, HttpUrl, model_validator
 
 from services.verdict.contracts import (
     Confidence,
     Contract,
     Dimension,
     Hours,
+    ModelJudgment,
     Objection,
     Percent,
     Profile,
@@ -107,6 +108,12 @@ class WhatIfApplied(Contract):
 
 class ValidationRequest(Profile):
     idea: IdeaVersionRef | None = None
+    approve_hosted_scoring: bool = False
+
+
+class ScoringBudget(Contract):
+    max_calls: Annotated[int, Field(ge=0, le=6)]
+    estimated_usd: Annotated[float, Field(ge=0, allow_inf_nan=False)] | None = None
 
 
 class RunAccepted(Contract):
@@ -123,10 +130,16 @@ class ActiveRun(RunInputs):
     status: Literal["running"] = "running"
 
 
+class ValidationReplay(Contract):
+    idea: IdeaVersion
+    hosted_judgments: dict[Dimension, ModelJudgment | None] | None = None
+
+
 class CompletedRun(RunInputs):
     status: Literal["completed"] = "completed"
     verdict: VerdictCard
     verdict_input: VerdictRequest | None = None
+    replay_inputs: ValidationReplay | None = None
 
 
 class FailedRun(RunInputs):
@@ -136,6 +149,53 @@ class FailedRun(RunInputs):
 
 ValidationRun = Annotated[ActiveRun | CompletedRun | FailedRun, Field(discriminator="status")]
 TerminalRun = Annotated[CompletedRun | FailedRun, Field(discriminator="status")]
+
+
+TraceStage = Literal[
+    "tool_call", "verdict", "evidence", "evidence_reuse", "score_demand_and_learning",
+    "score_competition_and_differentiation", "score_feasibility", "score_risk", "hosted_scoring",
+    "scorer_usage", "hosted_budget", "unsupported_claim", "challenge_ruling",
+]
+TraceStat = Annotated[int, Field(ge=0, le=1_000_000_000)]
+
+
+class WorkflowTraceDetails(Contract):
+    # Enumerated scalar metadata only. This deliberately cannot store questions, prompts,
+    # source text, arbitrary labels, provider messages or any owner profile fields.
+    service: Literal["knowledge", "scorer", "verdict", "critic"] | None = None
+    operation: Literal["search_evidence", "judge_dimension", "decide", "recheck_score"] | None = None
+    dimension: Dimension | None = None
+    input_tokens: TraceStat | None = None
+    output_tokens: TraceStat | None = None
+    token_usage_complete: bool | None = None
+    cost_usd: Annotated[float, Field(ge=0, allow_inf_nan=False)] | None = None
+    call_limit: Annotated[int, Field(ge=0, le=6)] | None = None
+    calls: Annotated[int, Field(ge=0, le=6)] | None = None
+    estimated_usd: Annotated[float, Field(ge=0, allow_inf_nan=False)] | None = None
+
+
+class WorkflowTraceEvent(RunAccepted):
+    workflow: Literal["validate"]
+    stage: TraceStage
+    status: Literal["started", "completed", "failed", "blocked"]
+    time: AwareDatetime
+    duration_ms: Annotated[float, Field(ge=0, allow_inf_nan=False)] | None = None
+    details: WorkflowTraceDetails | None = None
+
+
+class WorkflowTrace(RunAccepted):
+    events: Annotated[list[WorkflowTraceEvent], Field(min_length=1, max_length=64)]
+
+    @model_validator(mode="after")
+    def verify_run(self) -> Self:
+        if any(event.run_id != self.run_id for event in self.events):
+            raise ValueError("Every trace event must refer to this run.")
+        return self
+
+
+class ValidationActivity(Contract):
+    run: ValidationRun
+    trace: WorkflowTrace | None = None
 
 
 class RunSummary(RunInputs):

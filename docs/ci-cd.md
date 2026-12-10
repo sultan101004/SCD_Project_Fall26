@@ -29,8 +29,20 @@ The gateway is the HTTP entry point. Port forwarding is sufficient on a local cl
 
 Create a Pipeline from SCM pointed at `main` and the root `Jenkinsfile`. The agent needs Docker access, the Compose plugin, kubectl, Git, Bash, OpenSSL, jq, curl, and Python 3. Add a secret-file credential named `idea-validator-kubeconfig` for the test cluster and a username/password credential named `idea-validator-registry` for GHCR publishing. For private images, set up registry pull access in the cluster before deploying.
 
-Jenkins polls SCM, builds and checks the Compose release, publishes SHA-tagged images, deploys them to the test cluster, and runs the gateway smoke test. On release failure the deployment script restores the prior app images. The nightly timer runs the retrieval Job against the current cluster and fails on a baseline regression. The Jenkins controller run and its screenshots still need verification.
+Jenkins polls SCM, builds and checks the Compose release, publishes SHA-tagged images, deploys them to the test cluster, and runs the gateway smoke test. On release failure the deployment script restores the prior app images. The nightly timer runs the retrieval Job against the current cluster and fails on a baseline regression.
+
+To verify an existing test deployment, select **Build with Parameters** and give `VERIFY_URL` the gateway URL as seen by the Jenkins agent. This mode runs the real 120-hour GO and 60-hour NO-GO HTTP checks and skips registry publication and cluster deployment. Use an empty `VERIFY_URL` for the normal release path.
+
+On the local controller, build #1 failed with a connection refusal at a deliberately closed gateway port. Build #2 passed both verdict checks against the live Compose gateway. [Failed build](evidence/jenkins-gateway-failure.png) and [successful build](evidence/jenkins-gateway-success.png)
+
+To rerun the scheduled retrieval stage immediately, leave `VERIFY_URL` empty and select `EVALUATION_NAMESPACE`. The controller needs a kubeconfig permitted to read the scout CronJob, create and read retrieval Jobs, and read their pod logs in that namespace. The recorded Jenkins nightly-stage run failed on the expanded corpus and passed on the seeded snapshot. [Build #2](evidence/jenkins-nightly-failure.png), [build #3](evidence/jenkins-nightly-success.png), and [measurements](../eval/results/retrieval-jenkins.json)
+
+In a local release rehearsal, Jenkins used username/password and kubeconfig credentials to publish all 11 app images to a loopback registry, pull them, load them into Minikube, and deploy to `idea-completion`. An unauthenticated request returned HTTP 401. Build #1 finished the build, scan, and publish stages before losing the Kubernetes API connection. Build #2 used the same verified commit images and passed the rollout and both gateway smoke tests after recovery. [Release measurements](../eval/results/jenkins-credentialed-release.json) and [console capture](evidence/jenkins-credentialed-release.png)
 
 ## Inspect operations
 
-Open `/operations` for per-stage counts and mean latencies. The current orchestrator process exposes the counters at `/metrics`. Its logs include JSON records joined by run ID. For Kubernetes use `kubectl -n idea-validator logs deployment/orchestrator` after generating a Discover or Validate result.
+Use **Open trace in Operations** when validating an idea, or paste the run ID into **Validation trace** on `/operations`. The trace updates while the run is active and shows agent steps, tool calls, reported tokens, and supported hosted spend. Local-only calls can report $0. Hosted calls show actual spend only when a cost receipt is available.
+
+The scout CronJob runs at **01:23 UTC** and attempts Hacker News, GitHub, and Product Hunt. Trigger the same collection on demand with `kubectl -n idea-validator create job scout-manual --from=cronjob/scout`. The scout publishes a benchmark after ingestion. The Jenkins retrieval Job also publishes its measurement, including a report that fails the gate. **Retrieval drift** on `/operations` refreshes every 10 seconds and compares the latest report with the checked-in baseline.
+
+The orchestrator publishes per-stage counts and latency at `/metrics`. To find a run's JSON events, use `kubectl -n idea-validator logs deployment/orchestrator` and search for its run ID.

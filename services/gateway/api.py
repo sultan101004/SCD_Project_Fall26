@@ -17,7 +17,7 @@ from fastapi.responses import (
     StreamingResponse,
 )
 from fastapi.staticfiles import StaticFiles
-from pydantic import TypeAdapter, ValidationError
+from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from services.auth_contracts import (
     SESSION_COOKIE,
@@ -34,6 +34,7 @@ from services.discover_contracts import (
     RankedDiscoverResult,
     discover_event_frame,
 )
+from services.evidence_contracts import RetrievalDriftReport
 from services.gateway.compare import compare_runs
 from services.niche_contracts import NicheQuery, NicheReport
 from services.validation_contracts import (
@@ -48,6 +49,8 @@ from services.validation_contracts import (
     Readiness,
     RunAccepted,
     RunHistory,
+    ScoringBudget,
+    ValidationActivity,
     ValidationRequest,
     ValidationRun,
     WhatIfApplied,
@@ -58,12 +61,75 @@ from services.verdict.contracts import Profile
 WEB_DIR = Path(__file__).with_name("web")
 DEFAULT_PROFILE_URL = "http://127.0.0.1:8003"
 DEFAULT_NICHES_URL = "http://127.0.0.1:8006"
+DEFAULT_KNOWLEDGE_URL = "http://127.0.0.1:8004"
+DEFAULT_TOOLS_URL = "http://127.0.0.1:8005"
 ResponseType = TypeVar("ResponseType")
 Upstream = tuple[str, httpx.AsyncBaseTransport | None]
 SessionCookie = Annotated[str | None, Cookie(alias=SESSION_COOKIE)]
 AUTH_WINDOW_SECONDS = 60
 AUTH_MAX_ATTEMPTS = 12
 AUTH_MAX_CLIENTS = 1000
+
+
+class SourceCoverage(BaseModel):
+    source: str
+    cards: int
+    curated_cards: int = 0
+    oldest_published_at: str | None = None
+    latest_published_at: str | None = None
+    latest_collected_at: str | None = None
+
+
+class Coverage(BaseModel):
+    total_cards: int
+    sources: list[SourceCoverage]
+
+
+class ToolCounters(BaseModel):
+    requests: int
+    cache_hits: int
+    cache_misses: int
+    upstream_requests: int
+    upstream_errors: int
+    upstream_rate_limits: int
+    backoff_rejections: int
+    robots_denials: int
+    sanitizer_lines_blocked: int = 0
+    minimum_spacing_seconds: float
+    backoff_remaining_seconds: float
+    configured: bool
+
+
+class ToolsStats(BaseModel):
+    scope: str
+    sources: dict[str, ToolCounters]
+
+
+class TraceDetails(BaseModel):
+    service: str | None = None
+    operation: str | None = None
+    dimension: str | None = None
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    token_usage_complete: bool | None = None
+    cost_usd: float | None = None
+    call_limit: int | None = None
+    calls: int | None = None
+
+
+class TraceEvent(BaseModel):
+    run_id: UUID
+    workflow: str
+    stage: str
+    status: str
+    time: str
+    duration_ms: float | None = None
+    details: TraceDetails | None = None
+
+
+class WorkflowTrace(BaseModel):
+    run_id: UUID
+    events: list[TraceEvent]
 
 
 def session_headers(token: str | None) -> dict[str, str]:
@@ -91,12 +157,18 @@ def create_app(
     secure_cookies: bool = False,
     niches_url: str = DEFAULT_NICHES_URL,
     niches_transport: httpx.AsyncBaseTransport | None = None,
+    knowledge_url: str = DEFAULT_KNOWLEDGE_URL,
+    knowledge_transport: httpx.AsyncBaseTransport | None = None,
+    tools_url: str = DEFAULT_TOOLS_URL,
+    tools_transport: httpx.AsyncBaseTransport | None = None,
 ) -> FastAPI:
     api = FastAPI(title="Idea Validator")
     api.mount("/assets", StaticFiles(directory=WEB_DIR), name="assets")
     orchestrator = (orchestrator_url, transport)
     profiles = (profile_url, profile_transport)
     niches = (niches_url, niches_transport)
+    knowledge = (knowledge_url, knowledge_transport)
+    tools = (tools_url, tools_transport)
     attempts: dict[str, tuple[float, int]] = {}
 
     async def forward(
@@ -324,6 +396,10 @@ def create_app(
             await idea_headers(token),
         )
 
+    @api.get("/scoring-budget")
+    async def scoring_budget() -> ScoringBudget:
+        return await forward(orchestrator, "GET", "/scoring-budget", TypeAdapter(ScoringBudget))
+
     @api.post("/validate", status_code=status.HTTP_202_ACCEPTED)
     async def validate(
         submission: ValidationRequest, request: Request, response: Response, token: SessionCookie = None
@@ -383,6 +459,14 @@ def create_app(
             await idea_headers(token),
         )
 
+    @api.get("/runs/{run_id}/activity")
+    async def run_activity(run_id: UUID, response: Response, token: SessionCookie = None) -> ValidationActivity:
+        response.headers["Cache-Control"] = "no-store"
+        return await forward(
+            orchestrator, "GET", f"/runs/{run_id}/activity", TypeAdapter(ValidationActivity),
+            headers=await run_headers(token),
+        )
+
     @api.get("/runs")
     async def run_history(response: Response, before: UUID | None = None, token: SessionCookie = None) -> RunHistory:
         headers = await run_headers(token)
@@ -427,6 +511,32 @@ def create_app(
             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
         )
 
+    @api.get("/runs/{run_id}/trace", response_model_exclude_none=True)
+    async def run_trace(run_id: UUID, response: Response, token: SessionCookie = None) -> WorkflowTrace:
+        headers = await run_headers(token)
+        if not headers:
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sign in to inspect traces for your own runs.")
+        response.headers["Cache-Control"] = "no-store"
+        return await forward(orchestrator, "GET", f"/runs/{run_id}/trace", TypeAdapter(WorkflowTrace), headers=headers)
+
+    @api.get("/operations/coverage")
+    async def operations_coverage(response: Response) -> Coverage:
+        response.headers["Cache-Control"] = "no-store"
+        return await forward(knowledge, "GET", "/coverage", TypeAdapter(Coverage))
+
+    @api.get("/operations/tools")
+    async def operations_tools(response: Response) -> ToolsStats:
+        response.headers["Cache-Control"] = "no-store"
+        return await forward(tools, "GET", "/stats", TypeAdapter(ToolsStats))
+
+    @api.get("/operations/drift")
+    async def operations_drift(response: Response) -> RetrievalDriftReport | None:
+        response.headers["Cache-Control"] = "no-store"
+        return await forward(
+            knowledge, "GET", "/retrieval-drift",
+            TypeAdapter[RetrievalDriftReport | None](RetrievalDriftReport | None),
+        )
+
     @api.get("/operations", include_in_schema=False)
     async def operations() -> FileResponse:
         return FileResponse(WEB_DIR / "operations.html")
@@ -450,4 +560,6 @@ app = create_app(
     profile_url=os.environ.get("PROFILE_URL", DEFAULT_PROFILE_URL),
     secure_cookies=os.environ.get("AUTH_COOKIE_SECURE") == "1",
     niches_url=os.environ.get("NICHES_URL", DEFAULT_NICHES_URL),
+    knowledge_url=os.environ.get("KNOWLEDGE_URL", DEFAULT_KNOWLEDGE_URL),
+    tools_url=os.environ.get("TOOL_URL", DEFAULT_TOOLS_URL),
 )

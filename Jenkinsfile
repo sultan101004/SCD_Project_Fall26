@@ -13,35 +13,64 @@ pipeline {
         cron('H 2 * * *')
     }
 
+    parameters {
+        string(name: 'VERIFY_URL', defaultValue: '', trim: true,
+               description: 'Optional gateway URL for a verification-only run. Leave blank to release main.')
+        choice(name: 'EVALUATION_NAMESPACE', choices: ['', 'idea-validator', 'idea-completion'],
+               description: 'Run only the Kubernetes retrieval gate. Leave blank for scheduled evaluation or delivery.')
+    }
+
     environment {
         REGISTRY = 'ghcr.io'
         IMAGE_PREFIX = 'ghcr.io/sultan101004/scd_project_fall26'
     }
 
     stages {
-        stage('Checkout main') {
+        stage('Checkout') {
             steps {
                 checkout scm
                 script {
                     env.RELEASE_SHA = sh(script: 'git rev-parse HEAD', returnStdout: true).trim()
+                    if (!params.VERIFY_URL && !params.EVALUATION_NAMESPACE) {
+                        sh 'git fetch origin main && git merge-base --is-ancestor "$RELEASE_SHA" FETCH_HEAD'
+                    }
                 }
-                sh 'git fetch origin main && git merge-base --is-ancestor "$RELEASE_SHA" FETCH_HEAD'
+            }
+        }
+        stage('Verify running gateway') {
+            when { expression { return params.VERIFY_URL as boolean } }
+            steps {
+                sh 'python3 .github/scripts/smoke_validate.py "$VERIFY_URL"'
             }
         }
         stage('Nightly cluster retrieval gate') {
-            when { triggeredBy 'TimerTrigger' }
+            when {
+                allOf {
+                    expression { return !params.VERIFY_URL }
+                    anyOf {
+                        triggeredBy 'TimerTrigger'
+                        expression { return params.EVALUATION_NAMESPACE as boolean }
+                    }
+                }
+            }
             steps {
                 withCredentials([file(credentialsId: 'idea-validator-kubeconfig', variable: 'KUBECONFIG')]) {
                     sh '''
                         set -eu
-                        image=$(kubectl -n idea-validator get cronjob scout -o jsonpath='{.spec.jobTemplate.spec.containers[0].image}')
+                        export SCD_KUBE_NAMESPACE="${EVALUATION_NAMESPACE:-idea-validator}"
+                        image=$(kubectl -n "$SCD_KUBE_NAMESPACE" get cronjob scout -o jsonpath='{.spec.jobTemplate.spec.template.spec.containers[0].image}')
                         scripts/cluster-eval.sh "$image"
                     '''
                 }
             }
         }
         stage('Build and verify') {
-            when { not { triggeredBy 'TimerTrigger' } }
+            when {
+                allOf {
+                    not { triggeredBy 'TimerTrigger' }
+                    expression { return !params.VERIFY_URL && !params.EVALUATION_NAMESPACE }
+                }
+            }
             steps {
                 sh '''
                     set -eu
@@ -59,7 +88,12 @@ pipeline {
             }
         }
         stage('Publish commit images') {
-            when { not { triggeredBy 'TimerTrigger' } }
+            when {
+                allOf {
+                    not { triggeredBy 'TimerTrigger' }
+                    expression { return !params.VERIFY_URL && !params.EVALUATION_NAMESPACE }
+                }
+            }
             steps {
                 withCredentials([usernamePassword(
                     credentialsId: 'idea-validator-registry', usernameVariable: 'REGISTRY_USER', passwordVariable: 'REGISTRY_TOKEN'
@@ -77,7 +111,12 @@ pipeline {
             }
         }
         stage('Deploy and smoke test') {
-            when { not { triggeredBy 'TimerTrigger' } }
+            when {
+                allOf {
+                    not { triggeredBy 'TimerTrigger' }
+                    expression { return !params.VERIFY_URL && !params.EVALUATION_NAMESPACE }
+                }
+            }
             steps {
                 withCredentials([file(credentialsId: 'idea-validator-kubeconfig', variable: 'KUBECONFIG')]) {
                     sh 'scripts/cluster-deploy.sh "$IMAGE_PREFIX" "$RELEASE_SHA"'

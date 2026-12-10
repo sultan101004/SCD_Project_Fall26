@@ -11,12 +11,18 @@ from fastapi.responses import JSONResponse
 from pydantic import Field
 
 from services.cache import cache_from_environment
-from services.evidence_contracts import CollectionReport, EvidenceCard, SearchQuery
+from services.evidence_contracts import (
+    CollectionReport,
+    EvidenceCard,
+    RetrievalDriftReport,
+    SearchQuery,
+)
 from services.niche_contracts import TopicMatches, TopicMatchesQuery
 from services.validation_contracts import Readiness
 from services.verdict.contracts import Evidence
 
-from .repository import EvidenceRepository
+from .embeddings import embeddings_from_environment
+from .repository import CorpusCoverage, EvidenceRepository
 
 logger = logging.getLogger(__name__)
 
@@ -46,14 +52,28 @@ def create_app(repository: EvidenceRepository) -> FastAPI:
         repository.check_ready()
         return Readiness()
 
+    @api.get("/coverage")
+    def coverage() -> CorpusCoverage:
+        return repository.coverage()
+
+    @api.get("/retrieval-drift")
+    def drift_report() -> RetrievalDriftReport | None:
+        return repository.drift_report()
+
+    @api.put("/retrieval-drift", status_code=status.HTTP_204_NO_CONTENT, response_class=Response)
+    def publish_drift_report(report: RetrievalDriftReport) -> Response:
+        repository.save_drift_report(report)
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+
     @api.post("/ingest")
     def ingest(cards: Annotated[list[EvidenceCard], Field(min_length=1, max_length=100)]) -> CollectionReport:
         return repository.ingest(cards)
 
     @api.post("/search")
     def search(query: SearchQuery, response: Response) -> list[Evidence]:
-        cards, cache_status = repository.search(query)
+        cards, cache_status, strategy = repository.search(query)
         response.headers["X-Cache"] = cache_status
+        response.headers["X-Retrieval-Strategy"] = strategy
         return list(cards)
 
     @api.post("/topic-matches")
@@ -66,4 +86,5 @@ def create_app(repository: EvidenceRepository) -> FastAPI:
 app = create_app(EvidenceRepository(
     os.environ.get("EVIDENCE_DATABASE_URL", "postgresql://idea_evidence@127.0.0.1:5432/idea_evidence"),
     cache_from_environment(),
+    embeddings_from_environment(),
 ))

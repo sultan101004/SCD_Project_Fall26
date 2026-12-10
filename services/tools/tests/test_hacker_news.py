@@ -9,6 +9,8 @@ def test_tool_uses_fixed_official_url_caches_items_and_cleans_public_text() -> N
     requested: list[str] = []
 
     def hacker_news(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
         requested.append(str(request.url))
         assert request.url.host == "hacker-news.firebaseio.com"
         if request.url.path == "/v0/askstories.json":

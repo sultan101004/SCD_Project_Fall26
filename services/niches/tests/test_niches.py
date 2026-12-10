@@ -93,3 +93,35 @@ def test_empty_evidence_has_zero_counts_and_no_gaps() -> None:
     assert niche.independent_matches == 0
     assert niche.gap_signals == []
     assert niche.trend == "insufficient_evidence"
+
+
+def test_saturation_signal_uses_distinct_projects_and_keeps_legacy_trend() -> None:
+    start = date(2025, 1, 1)
+    cards = []
+    for number in range(24):
+        is_recent = number >= 12
+        source = "github" if number % 2 else "producthunt"
+        when = datetime(2025, 11 if is_recent else 8, 15, tzinfo=UTC)
+        cards.append(EvidenceCard(
+            evidence_id=f"{source}:{number}", card_id=f"{source}:{number}",
+            independence_key=f"{source}:{number}", project_key=f"notes-project:{number}",
+            source=source, url=HttpUrl("https://example.org"), title="Note-taking app",
+            published_at=when, collected_at=when,
+        ))
+    niche = summarize("note-taking", TopicMatches(cards=cards, truncated=False), start)
+    assert niche.trend == "steady"
+    assert niche.market_signal is not None
+    assert niche.market_signal.status == "saturated"
+    assert niche.market_signal.recent_distinct_projects == 12
+    assert niche.market_signal.recent_gap_authors == 0
+    assert niche.market_signal.recent_project_sources == ["github", "producthunt"]
+    assert "not proof" in niche.market_signal.reason
+
+    truncated = summarize("note-taking", TopicMatches(cards=cards, truncated=True), start)
+    assert truncated.market_signal is not None
+    assert truncated.market_signal.status == "insufficient_evidence"
+
+    only_one_source = [card.model_copy(update={"source": "github"}) for card in cards]
+    flat = summarize("note-taking", TopicMatches(cards=only_one_source, truncated=False), start)
+    assert flat.market_signal is not None
+    assert flat.market_signal.status == "flat"

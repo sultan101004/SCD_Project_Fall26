@@ -66,15 +66,12 @@ The evidence check needs three independent sources across two platforms. Passing
 
 ## Add Product Hunt as a third source
 
-Create a developer token at [producthunt.com/v2/oauth/applications](https://www.producthunt.com/v2/oauth/applications) and keep it out of the repository.
-
 ```sh
-cp .env.example .env     # then set PRODUCT_HUNT_TOKEN
 docker compose up -d --build --wait
-docker compose run --rm scout --source producthunt
+docker compose run --rm --build scout --source producthunt
 ```
 
-The tool service calls the official GraphQL API for ten fixed topics, caches results for 30 minutes and spaces requests out. Only public https product pages are kept. Without a token the service answers 503 and `--source all` skips Product Hunt, so the other sources keep working. Cards from Product Hunt show the source **Product Hunt** in the evidence list.
+The scout reads the official [Product Hunt public Atom feed](https://help.producthunt.com/en/articles/484970-does-product-hunt-have-an-rss-feed) through Tools. Tools checks robots.txt, keeps public launch URLs and descriptions, and caches feed reads for 30 minutes. Set `PRODUCT_HUNT_TOKEN` with a [developer token](https://www.producthunt.com/v2/oauth/applications) to also query ten GraphQL topics. The scout deduplicates launches from both endpoints by their Product Hunt post ID. [Live collection result](eval/results/product-hunt-live.json)
 
 ## Collect many more cards
 
@@ -98,6 +95,10 @@ python -m eval.retrieval.evaluate --knowledge-url http://127.0.0.1:8004
 It writes `eval/results/retrieval.json` and exits with status 1 if recall@5, precision@5, hit rate@5 or MRR falls more than 0.02 below the [baseline](eval/retrieval/baseline.json). The current full-text run reached 7.51% recall@5, 60% precision@5, 100% hit rate@5 and 0.76 MRR. Recall uses all relevant cards for each query. Labels were drafted by matching intent terms in the snapshot and are awaiting student review. Run with `--write-baseline` after an intended change.
 
 Compare full reports for the same queries with `python -m eval.retrieval.drift BEFORE.json AFTER.json`. The [recorded comparison](eval/results/retrieval-drift.json) includes per-query rank and recall changes.
+
+To enable hybrid retrieval, run Ollama with `ollama pull nomic-embed-text` and set `EMBEDDING_URL` to the Ollama URL reachable by the knowledge service. Recreate the service with that environment and index the existing cards with `docker compose exec knowledge python -m services.knowledge.index`. The service combines keyword and semantic ranks when the index is ready. It uses keyword results if an embedding service is unavailable or the query has no keyword matches. The search API supports source, published date and niche filters.
+
+Run the same evaluation with `--strategy keyword` and `--strategy hybrid`, writing to different files with `--output`. An explicit strategy makes the evaluation exit unsuccessfully if the service falls back. The 1,606-card local index reached 85.6% precision@5 and 11.08% recall@5 with hybrid search. Read the [matched-query comparison](eval/results/retrieval-hybrid-drift.json) and [terminal capture](docs/evidence/live-hybrid-and-replay.png).
 
 ## Explore niches for Discover
 
@@ -288,9 +289,8 @@ Kustomize generates the rules ConfigMap from the same JSON as the local service.
 
 ## Remaining project work
 
-1. Add hybrid retrieval with reranking, then train the fine-tuned scorer and compare it with the base and hosted models.
-2. Wire up approvals and live traces.
-3. Build the Discover workflow, then evaluate retrieval, train and compare scoring models, and calibrate the verdict rules against human labels.
-4. Finish AgenticOps replay, budget controls, and the submission evidence. See the [submission status](docs/submission-status.md).
+Use the [Kubernetes demo walkthrough](docs/demo.md) to rehearse the rubric checks.
+
+The Groq pilot saved its first judgment. Complete the evidence-backed training labels, student review, CUDA fine-tuning, and model comparison. Independently review retrieval and verdict labels for evaluation and calibration. See the [submission status](docs/submission-status.md).
 
 See the [AI usage log](docs/ai-usage.md) for the initial implementation record.

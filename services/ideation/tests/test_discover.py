@@ -6,11 +6,13 @@ from pydantic import HttpUrl, TypeAdapter
 
 from services.critic.api import app as critic_app
 from services.discover_contracts import (
+    DiscoverAgentUpdate,
     DiscoverComplete,
     DiscoverEvent,
     DiscoverFailed,
     DiscoverProgress,
     DiscoverStage,
+    DiscoverToolUpdate,
     RankedDiscoverResult,
 )
 from services.evidence_contracts import EvidenceCard, SearchQuery
@@ -79,7 +81,12 @@ def test_discover_passes_a_cited_plan_through_gateway_and_respects_hours() -> No
             ))
         return httpx.Response(200, json=TopicMatches(cards=cards, truncated=False).model_dump(mode="json"))
 
+    extra_lookups = []
+
     def search(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/topic-matches":
+            extra_lookups.append(TopicMatchesQuery.model_validate_json(request.content))
+            return httpx.Response(200, json=TopicMatches(cards=[], truncated=False).model_dump(mode="json"))
         assert request.url.path == "/search"
         query = SearchQuery.model_validate_json(request.content).query
         assert query.startswith(("SFML tile editor", "Tabletop session quick-reference board"))
@@ -123,6 +130,17 @@ def test_discover_passes_a_cited_plan_through_gateway_and_respects_hours() -> No
             assert "Drag a wall tile" in candidate.demo
             preview = candidate.verdict_preview
             assert candidate.rank == 1
+            assert result.trace_id is not None
+            assert result.deep_search.approval_required and result.deep_search.lookups_used == 0
+            assert result.debate[0].cited_gap_ids == ["hn:sfml-test"]
+            assert any(call.operation == "check_overlap" for call in result.tool_calls)
+            assert extra_lookups == []
+            approved = (await client.post("/discover", json=inputs | {"approve_deep_search": True})).json()
+            assert approved["deep_search"] == {
+                "approval_required": False, "approved": True, "lookup_limit": 2, "lookups_used": 1,
+            }
+            assert len(extra_lookups) == 1
+            assert sum(card.evidence_id == "hn:sfml-test" for card in preview.evidence) == 1
             assert preview.verdict == Verdict.INSUFFICIENT
             assert preview.gates[Gate.EVIDENCE] == preview.gates[Gate.FEASIBILITY] == GateStatus.PASS
             assert preview.gates[Gate.RISK] == preview.gates[Gate.DUPLICATE] == GateStatus.NOT_CHECKED
@@ -131,7 +149,14 @@ def test_discover_passes_a_cited_plan_through_gateway_and_respects_hours() -> No
             assert "The estimate is provisional." in feasibility.reason
 
             events = read_events(await client.post("/discover/events", json=inputs))
-            assert events[:-1] == [DiscoverProgress(stage=stage) for stage in DiscoverStage]
+            assert [event for event in events if isinstance(event, DiscoverProgress)] == [
+                DiscoverProgress(stage=stage) for stage in DiscoverStage
+            ]
+            calls = [event.tool_call for event in events if isinstance(event, DiscoverToolUpdate)]
+            assert calls[0].status == "started" and calls[0].duration_ms is None
+            assert calls[1].status == "completed" and calls[1].duration_ms is not None
+            assert [event.status for event in events if isinstance(event, DiscoverAgentUpdate)
+                    and event.stage == "score_risk"] == ["started", "completed"]
             completed = events[-1]
             assert isinstance(completed, DiscoverComplete)
             assert completed.result.candidates[0].draft == candidate.draft
@@ -146,11 +171,14 @@ def test_discover_passes_a_cited_plan_through_gateway_and_respects_hours() -> No
             events = read_events(await client.post("/discover/events", json=inputs | {"profile": {
                 "goal": "portfolio", "available_hours": 39,
             }}))
-            assert events == [
+            assert [event for event in events if isinstance(event, DiscoverProgress)] == [
                 DiscoverProgress(stage=DiscoverStage.EVIDENCE),
                 DiscoverProgress(stage=DiscoverStage.IDEATION),
-                DiscoverComplete(result=result),
             ]
+            event = events[-1]
+            assert isinstance(event, DiscoverComplete)
+            assert event.result.reason == result.reason and not event.result.candidates
+            assert event.result.trace_id != result.trace_id
 
             response = await client.post("/discover", json=inputs | {"niche": "accessibility"})
             result = RankedDiscoverResult.model_validate_json(response.raise_for_status().content)
@@ -189,7 +217,13 @@ def test_discovery_reports_a_terminal_failure_in_both_response_modes() -> None:
             response = await client.post("/discover", json=body)
             assert response.status_code == 503
             events = read_events(await client.post("/discover/events", json=body))
-            assert events == [DiscoverProgress(stage=DiscoverStage.EVIDENCE), DiscoverFailed()]
+            assert [event for event in events if not isinstance(event, (DiscoverAgentUpdate, DiscoverToolUpdate))] == [
+                DiscoverProgress(stage=DiscoverStage.EVIDENCE), DiscoverFailed()
+            ]
+            assert [event.status for event in events if isinstance(event, DiscoverAgentUpdate)] == ["started", "failed"]
+            assert [event.tool_call.status for event in events if isinstance(event, DiscoverToolUpdate)] == [
+                "started", "failed"
+            ]
 
         async with httpx.AsyncClient(
             base_url="http://gateway", transport=httpx.ASGITransport(app=missing_orchestrator)
