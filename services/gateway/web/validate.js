@@ -1,4 +1,4 @@
-import { createActivity } from "./activity.js";
+import { createActivity, validationStates } from "./activity.js";
 import { accountReady } from "./auth.js";
 import { runDiscovery, showValidationResults } from "./discover.js";
 import { byId, element, request } from "./dom.js";
@@ -14,6 +14,7 @@ const dateFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", 
 const historyPanel = byId("history-panel");
 const historyMore = byId("history-more");
 const activity = createActivity("validation-activity");
+const traceLink = byId("live-trace-link");
 const picked = new Set();
 let historyCursor = null;
 let historyRequest = 0;
@@ -143,6 +144,7 @@ async function compareSelected() {
     renderComparison(await request(`/compare?left=${first}&right=${second}`, { cache: "no-store" }));
     showValidationResults();
     activity.hide();
+    traceLink.hidden = true;
     byId("verdict-card").hidden = true;
     byId("verdict-badge").hidden = true;
     byId("empty-state").hidden = true;
@@ -311,6 +313,7 @@ function attachRunTrace(runId, canInspect) {
         const feedback = [
           details.service && `service: ${details.service}`,
           details.operation && `operation: ${details.operation}`,
+          details.dimension && `dimension: ${details.dimension}`,
           details.input_tokens != null && `input tokens: ${details.input_tokens}`,
           details.output_tokens != null && `output tokens: ${details.output_tokens}`,
           details.cost_usd != null && `cost USD: ${details.cost_usd}`,
@@ -329,6 +332,11 @@ function attachRunTrace(runId, canInspect) {
     }
   };
   const thisHandler = section.ontoggle;
+}
+
+function linkToTrace(runId) {
+  traceLink.querySelector("a").href = `/operations#trace=${encodeURIComponent(runId)}`;
+  traceLink.hidden = false;
 }
 
 function renderChallenges(card) {
@@ -415,6 +423,7 @@ function renderCard({ run_id: runId, verdict: card, profile, idea, challenged_ru
   renderDimensions(card, renderEvidence(card, Boolean(idea)), Boolean(idea));
   renderChallenges(card);
   attachRunTrace(runId, !byId("sign-out-button").hidden);
+  linkToTrace(runId);
   renderSensitivity(card);
 
   const origin = idea?.whatif;
@@ -488,10 +497,11 @@ async function saveProfile(profile) {
 }
 
 async function awaitRun(runId) {
-  for (let attempt = 0; attempt < 75; attempt += 1) {
+  linkToTrace(runId);
+  for (let attempt = 0; attempt < 180; attempt += 1) {
     const snapshot = await request(`/runs/${runId}/activity`, { cache: "no-store" }).catch(() => null);
     const run = snapshot?.run ?? await request(`/runs/${runId}`, { cache: "no-store" });
-    const state = { running: "Running", completed: "Completed", failed: "Failed" }[run.status];
+    const state = validationStates[run.status];
     if (snapshot) activity.snapshot(snapshot.trace, state);
     else activity.finish("Unavailable");
     if (run.status === "completed") {
@@ -509,6 +519,7 @@ async function runValidation(profile, idea) {
   const approveHosted = approval.checked;
   approval.checked = false;
   showValidationResults();
+  traceLink.hidden = true;
   activity.start();
   byId("verdict-badge").hidden = true;
   byId("verdict-card").hidden = true;
@@ -543,6 +554,7 @@ async function viewSavedRun(runId) {
   if (fields.disabled) return;
   fields.disabled = true;
   showValidationResults();
+  traceLink.hidden = true;
   activity.hide();
   const status = byId("run-status");
   status.textContent = "Opening saved run…";
@@ -605,6 +617,7 @@ form.addEventListener("submit", async (event) => {
 historyMore.addEventListener("click", () => loadHistory(true));
 document.addEventListener("whatif-applied", async ({ detail }) => {
   showValidationResults();
+  traceLink.hidden = true;
   activity.start();
   byId("verdict-badge").hidden = true;
   byId("verdict-card").hidden = true;

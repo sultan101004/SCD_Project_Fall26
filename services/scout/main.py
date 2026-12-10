@@ -9,6 +9,13 @@ from pathlib import Path
 import httpx
 from pydantic import HttpUrl, TypeAdapter
 
+from eval.retrieval.evaluate import (
+    DEFAULT_BASELINE,
+    DEFAULT_QUERIES,
+    compare_with_baseline,
+    measure,
+    publish_report,
+)
 from services.evidence_contracts import (
     GITHUB_TOPICS,
     HACKER_NEWS_THEMES,
@@ -193,6 +200,7 @@ def main() -> None:
     )
     parser.add_argument("--snapshot", type=Path, help="also write the collected cards to this JSON Lines file")
     parser.add_argument("--from-snapshot", type=Path, help="load cards from a snapshot instead of the internet")
+    parser.add_argument("--publish-drift", action="store_true", help="measure and publish retrieval quality after ingestion")
     options = parser.parse_args()
     knowledge_url = os.environ.get("KNOWLEDGE_URL", "http://127.0.0.1:8004")
     try:
@@ -213,6 +221,13 @@ def main() -> None:
     counts = Counter(card.source for card in cards)
     breakdown = ", ".join(f"{source}={counts[source]}" for source in SOURCES[1:])
     print(f"Evidence provenance ({origin}): {breakdown}.")
+    if options.publish_drift:
+        try:
+            comparison = compare_with_baseline(measure(knowledge_url, DEFAULT_QUERIES), DEFAULT_BASELINE)
+            publish_report(knowledge_url, comparison)
+        except (httpx.HTTPError, OSError, ValueError) as exc:
+            raise SystemExit(f"Could not publish retrieval drift: {exc}") from exc
+        print(comparison.model_dump_json())
 
 
 if __name__ == "__main__":

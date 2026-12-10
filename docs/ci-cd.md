@@ -41,4 +41,8 @@ In a local release rehearsal, Jenkins used username/password and kubeconfig cred
 
 ## Inspect operations
 
-Open `/operations` for per-stage counts and mean latencies. The current orchestrator process exposes the counters at `/metrics`. Its logs include JSON records joined by run ID. For Kubernetes use `kubectl -n idea-validator logs deployment/orchestrator` after generating a Discover or Validate result.
+Use **Open trace in Operations** when validating an idea, or paste the run ID into **Validation trace** on `/operations`. The trace updates while the run is active and shows agent steps, tool calls, reported tokens, and supported hosted spend. Local-only calls can report $0. Hosted calls show actual spend only when a cost receipt is available.
+
+The scout CronJob runs at **01:23 UTC** and attempts Hacker News, GitHub, and Product Hunt. Trigger the same collection on demand with `kubectl -n idea-validator create job scout-manual --from=cronjob/scout`. The scout publishes a benchmark after ingestion. The Jenkins retrieval Job also publishes its measurement, including a report that fails the gate. **Retrieval drift** on `/operations` refreshes every 10 seconds and compares the latest report with the checked-in baseline.
+
+The orchestrator publishes per-stage counts and latency at `/metrics`. To find a run's JSON events, use `kubectl -n idea-validator logs deployment/orchestrator` and search for its run ID.

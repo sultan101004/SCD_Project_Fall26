@@ -11,7 +11,12 @@ from fastapi.responses import JSONResponse
 from pydantic import Field
 
 from services.cache import cache_from_environment
-from services.evidence_contracts import CollectionReport, EvidenceCard, SearchQuery
+from services.evidence_contracts import (
+    CollectionReport,
+    EvidenceCard,
+    RetrievalDriftReport,
+    SearchQuery,
+)
 from services.niche_contracts import TopicMatches, TopicMatchesQuery
 from services.validation_contracts import Readiness
 from services.verdict.contracts import Evidence
@@ -50,6 +55,15 @@ def create_app(repository: EvidenceRepository) -> FastAPI:
     @api.get("/coverage")
     def coverage() -> CorpusCoverage:
         return repository.coverage()
+
+    @api.get("/retrieval-drift")
+    def drift_report() -> RetrievalDriftReport | None:
+        return repository.drift_report()
+
+    @api.put("/retrieval-drift", status_code=status.HTTP_204_NO_CONTENT, response_class=Response)
+    def publish_drift_report(report: RetrievalDriftReport) -> Response:
+        repository.save_drift_report(report)
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     @api.post("/ingest")
     def ingest(cards: Annotated[list[EvidenceCard], Field(min_length=1, max_length=100)]) -> CollectionReport:

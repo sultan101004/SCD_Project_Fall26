@@ -19,6 +19,17 @@ def main() -> None:
         expect(validation.locator("[data-run-state]")).to_have_text("Completed")
         expect(validation.locator("[data-spend]")).to_have_text("$0.00")
         expect(validation.locator("[data-tools]")).to_contain_text("Verdict engine · decide · Completed")
+        with page.expect_popup() as opened:
+            page.get_by_role("link", name="Open trace in Operations").click()
+        operations = opened.value
+        trace = operations.locator("#operations-activity")
+        expect(trace.locator("[data-run-state]")).to_have_text("Completed")
+        expect(trace.locator("[data-tools]")).to_contain_text("Verdict engine · decide · Completed")
+        expect(trace.locator("[data-spend]")).to_have_text("$0.00")
+        expect(operations.locator("#drift-status")).to_contain_text("25 labelled queries")
+        expect(operations.locator("#drift-gate")).to_have_text("Passed gate")
+        expect(operations.locator("#drift-body > tr")).to_have_count(4)
+        operations.close()
         page.get_by_text("Fictional sample evidence", exact=True).click()
         expect(page.locator("#evidence-list > li")).to_have_count(3)
         expect(page.locator("#evidence-list a")).to_have_count(0)

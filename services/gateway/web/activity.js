@@ -29,6 +29,28 @@ const number = new Intl.NumberFormat("en-US");
 const dollars = new Intl.NumberFormat("en-US", {
   style: "currency", currency: "USD", maximumFractionDigits: 6,
 });
+export const validationStates = { running: "Running", completed: "Completed", failed: "Failed" };
+
+const activityTemplate = document.createElement("template");
+activityTemplate.innerHTML = `
+  <section class="activity" aria-label="Live activity">
+    <header class="activity-heading">
+      <h3>Live activity</h3>
+      <span class="pill" data-run-state role="status"></span>
+    </header>
+    <dl class="activity-metrics">
+      <div><dt>Running agents</dt><dd data-running></dd></div>
+      <div><dt>Hosted spend</dt><dd data-spend></dd></div>
+      <div><dt>Scorer calls</dt><dd data-calls></dd></div>
+    </dl>
+    <p class="hint" data-usage hidden></p>
+    <ul class="activity-agents" aria-label="Agents" data-agents></ul>
+    <details class="detail" open>
+      <summary>Tool calls</summary>
+      <p class="hint" data-tools-empty>Waiting for tool calls.</p>
+      <ol class="activity-tools" aria-label="Tool call events, latest first" data-tools></ol>
+    </details>
+  </section>`;
 
 function toolRow(event) {
   const { service, operation, dimension } = event.details;
@@ -39,7 +61,7 @@ function toolRow(event) {
 
 export function createActivity(id, { discovery = false } = {}) {
   const container = byId(id);
-  container.replaceChildren(byId("activity-template").content.cloneNode(true));
+  container.replaceChildren(activityTemplate.content.cloneNode(true));
   const find = (field) => container.querySelector(`[data-${field}]`);
   let events = [];
   let state;
@@ -92,10 +114,17 @@ export function createActivity(id, { discovery = false } = {}) {
     const used = Math.max(started, finished);
     find("calls").textContent = unavailable || waiting ? "—"
       : budget ? `${used} / ${budget.call_limit}` : number.format(used);
-    find("spend").textContent = unavailable ? "Unavailable" : waiting ? "—" : !used ? dollars.format(0)
-      : started > finished ? "Pending" : "Not reported";
-
     const notes = [];
+    const receipts = usage.filter(({ cost_usd }) => cost_usd != null);
+    const cost = receipts.reduce((total, row) => total + row.cost_usd, 0);
+    const pending = started > finished;
+    let spend = "Not reported";
+    if (!used || receipts.length === used) spend = dollars.format(cost);
+    else if (pending) spend = "Pending";
+    if (receipts.length && receipts.length < used) {
+      notes.push(`${dollars.format(cost)} reported for ${receipts.length} of ${used} scorer calls`);
+    }
+    find("spend").textContent = unavailable ? "Unavailable" : waiting ? "—" : spend;
     if (budget?.estimated_usd != null) notes.push(`Run estimate ${dollars.format(budget.estimated_usd)}`);
     const measured = usage.filter(({ input_tokens, output_tokens }) => input_tokens != null && output_tokens != null);
     if (measured.length) {

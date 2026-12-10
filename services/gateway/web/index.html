@@ -122,6 +122,7 @@
           <span class="pill" id="verdict-badge" hidden></span>
         </header>
         <p id="run-status" class="status-message" role="status" hidden></p>
+        <p class="hint" id="live-trace-link" hidden><a target="_blank" rel="noopener">Open trace in Operations</a></p>
         <div id="validation-activity" hidden></div>
         <div class="empty" id="empty-state">
           <p>Your verdict will appear here after you run validation.</p>
@@ -207,26 +208,6 @@
       </section>
     </div>
   </main>
-  <template id="activity-template">
-    <section class="activity" aria-label="Live activity">
-      <header class="activity-heading">
-        <h3>Live activity</h3>
-        <span class="pill" data-run-state role="status"></span>
-      </header>
-      <dl class="activity-metrics">
-        <div><dt>Running agents</dt><dd data-running></dd></div>
-        <div><dt>Hosted spend</dt><dd data-spend></dd></div>
-        <div><dt>Scorer calls</dt><dd data-calls></dd></div>
-      </dl>
-      <p class="hint" data-usage hidden></p>
-      <ul class="activity-agents" aria-label="Agents" data-agents></ul>
-      <details class="detail" open>
-        <summary>Tool calls</summary>
-        <p class="hint" data-tools-empty>Waiting for tool calls.</p>
-        <ol class="activity-tools" aria-label="Tool call events, latest first" data-tools></ol>
-      </details>
-    </section>
-  </template>
   <dialog class="auth-dialog idea-dialog" id="idea-dialog" aria-labelledby="idea-dialog-title">
     <div class="dialog-header">
       <h2 id="idea-dialog-title">New idea</h2>

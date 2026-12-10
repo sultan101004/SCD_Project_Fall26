@@ -2,7 +2,7 @@ from typing import Annotated, Literal, Self, get_args
 
 from pydantic import AwareDatetime, Field, HttpUrl, model_validator
 
-from services.verdict.contracts import Contract, Evidence
+from services.verdict.contracts import Confidence, Contract, Evidence
 
 StoryId = Annotated[int, Field(strict=True, gt=0)]
 GitHubTopic = Literal[
@@ -89,3 +89,21 @@ class SearchQuery(Contract):
 class CollectionReport(Contract):
     saved: int
     total: int
+
+
+class RetrievalMeasures(Contract):
+    recall_at_5: Confidence
+    precision_at_5: Confidence
+    hit_rate_at_5: Confidence
+    mrr: Confidence
+
+
+class RetrievalDriftReport(Contract):
+    measured_at: AwareDatetime
+    query_set_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+    queries: Annotated[int, Field(ge=1, le=1000)]
+    retrieval_strategies: Annotated[list[Literal["keyword", "hybrid", "unspecified"]], Field(min_length=1, max_length=3)]
+    baseline: RetrievalMeasures
+    current: RetrievalMeasures
+    regressions: Annotated[list[Annotated[str, Field(max_length=120)]], Field(max_length=4)]
+    queries_with_no_relevant_result: Annotated[list[Annotated[str, Field(max_length=60)]], Field(max_length=1000)]

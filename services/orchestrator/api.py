@@ -461,18 +461,24 @@ def create_app(
             return None
         with telemetry.tool(run_id, "validate", "scorer", "judge_dimension", dimension=request.dimension.value):
             async with httpx.AsyncClient(
-                base_url=scorer_url, timeout=18, trust_env=False, transport=scorer_transport
+                base_url=scorer_url, timeout=httpx.Timeout(55, connect=2), trust_env=False, transport=scorer_transport
             ) as client:
                 response = await client.post("/score", json=request.model_dump(mode="json"))
-                response.raise_for_status()
+
                 def usage(name: str) -> int | None:
                     value = response.headers.get(name)
                     return int(value) if value is not None and value.isascii() and value.isdigit() and len(value) < 10 else None
 
-                telemetry.record(run_id, "validate", "scorer_usage", "completed", details={
-                    "input_tokens": usage("X-Input-Tokens"), "output_tokens": usage("X-Output-Tokens"),
-                    "cost_usd": None,
-                })
+                input_tokens = usage("X-Input-Tokens")
+                output_tokens = usage("X-Output-Tokens")
+                cost = response.headers.get("X-Cost-USD", "")
+                cost_usd = float(cost) if re.fullmatch(r"[0-9]{1,9}(?:\.[0-9]{1,9})?", cost) else None
+                if response.is_success or any(value is not None for value in (input_tokens, output_tokens, cost_usd)):
+                    telemetry.record(run_id, "validate", "scorer_usage", "completed", details={
+                        "dimension": request.dimension.value, "input_tokens": input_tokens,
+                        "output_tokens": output_tokens, "cost_usd": cost_usd,
+                    })
+                response.raise_for_status()
                 return ModelJudgment.model_validate_json(response.content)
 
     async def store_run(method: str, path: str, run: ValidationRun, owner: UUID | None) -> None:

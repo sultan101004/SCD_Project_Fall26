@@ -13,11 +13,36 @@
       <a href="/">Idea Validator</a>
     </div>
   </header>
-  <main class="shell workspace">
+  <main class="shell workspace operations">
     <div class="intro">
       <h1>Workflow operations</h1>
-      <p>Step counts and average latency for the running orchestrator.</p>
+      <p>Inspect validation traces, retrieval drift, and evidence coverage.</p>
     </div>
+    <section class="surface" id="run-activity-panel" aria-labelledby="trace-title">
+      <h2 id="trace-title">Validation trace</h2>
+      <form id="trace-form">
+        <label for="trace-id">Validation run ID</label>
+        <div class="discover-search">
+          <input id="trace-id" required maxlength="36" spellcheck="false" autocomplete="off">
+          <button type="submit" class="secondary">Open trace</button>
+        </div>
+      </form>
+      <p id="trace-status" class="hint" role="status"></p>
+      <div id="operations-activity" hidden></div>
+    </section>
+    <section class="surface" aria-labelledby="drift-title">
+      <header class="activity-heading">
+        <h2 id="drift-title">Retrieval drift</h2>
+        <span class="pill" id="drift-gate" hidden></span>
+      </header>
+      <p id="drift-status" class="hint" role="status">Loading the latest benchmark…</p>
+      <table id="drift-table" class="comparison-table" hidden>
+        <thead><tr><th scope="col">Measure</th><th scope="col">Baseline</th><th scope="col">Latest</th><th scope="col">Change</th></tr></thead>
+        <tbody id="drift-body"></tbody>
+      </table>
+      <ul id="drift-regressions" class="hint" hidden></ul>
+      <p id="drift-misses" class="hint" hidden></p>
+    </section>
     <section class="surface">
       <p id="metrics-status" role="status">Loading workflow measurements…</p>
       <table id="metrics-table" class="comparison-table" hidden>

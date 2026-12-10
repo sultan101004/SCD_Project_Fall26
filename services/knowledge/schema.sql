@@ -24,3 +24,9 @@ CREATE TABLE IF NOT EXISTS evidence_embeddings (
     vector bytea NOT NULL,
     PRIMARY KEY (card_id, model)
 );
+
+CREATE TABLE IF NOT EXISTS retrieval_drift_report (
+    singleton boolean PRIMARY KEY DEFAULT TRUE CHECK (singleton),
+    measured_at timestamptz NOT NULL,
+    payload jsonb NOT NULL
+);

@@ -7,7 +7,12 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, TypeAdapter
 
 from services.cache import ResultCache, cache_key
-from services.evidence_contracts import CollectionReport, EvidenceCard, SearchQuery
+from services.evidence_contracts import (
+    CollectionReport,
+    EvidenceCard,
+    RetrievalDriftReport,
+    SearchQuery,
+)
 from services.niche_contracts import TopicMatches, TopicMatchesQuery
 
 from .embeddings import Embeddings, document_text, rerank, semantic_order
@@ -200,6 +205,23 @@ class EvidenceRepository:
             for row in rows
         ]
         return CorpusCoverage(total_cards=sum(source.cards for source in sources), sources=sources)
+
+    def save_drift_report(self, report: RetrievalDriftReport) -> None:
+        with self.connect() as connection:
+            connection.execute(
+                """
+                INSERT INTO retrieval_drift_report (measured_at, payload) VALUES (%s, %s)
+                ON CONFLICT (singleton) DO UPDATE SET
+                    measured_at = EXCLUDED.measured_at, payload = EXCLUDED.payload
+                WHERE retrieval_drift_report.measured_at < EXCLUDED.measured_at
+                """,
+                (report.measured_at, Jsonb(report.model_dump(mode="json"))),
+            )
+
+    def drift_report(self) -> RetrievalDriftReport | None:
+        with self.connect() as connection:
+            row = connection.execute("SELECT payload FROM retrieval_drift_report WHERE singleton").fetchone()
+        return RetrievalDriftReport.model_validate(row[0]) if row is not None else None
 
     def search(self, search: SearchQuery) -> tuple[list[EvidenceCard], str, str]:
         embeddings = self.embeddings if search.strategy == "hybrid" else None

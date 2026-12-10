@@ -110,7 +110,7 @@ class LocalCompleter:
         self.model = model
 
     async def complete(self, system: str, prompt: str) -> CompletionReceipt:
-        async with httpx.AsyncClient(base_url=self.url, timeout=8, trust_env=False) as client:
+        async with httpx.AsyncClient(base_url=self.url, timeout=httpx.Timeout(24, connect=2), trust_env=False) as client:
             response = await client.post("/v1/chat/completions", json={
                 "model": self.model,
                 "max_tokens": 400,

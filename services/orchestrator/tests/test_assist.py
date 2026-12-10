@@ -102,7 +102,8 @@ def test_orchestrator_uses_the_scorer_and_falls_back_when_it_fails() -> None:
                 assert budgets[0]["call_limit"] == max_calls and budgets[0]["estimated_usd"] == 0.01
                 usage = [event["details"] for event in events if event["stage"] == "scorer_usage"]
                 assert usage and all(
-                    row["input_tokens"] == 120 and row["output_tokens"] == 32 and row["cost_usd"] is None
+                    row["input_tokens"] == 120 and row["output_tokens"] == 32
+                    and row["cost_usd"] == (0.0 if row["dimension"] == "risk" else None)
                     for row in usage
                 )
             else:
@@ -115,7 +116,10 @@ def test_orchestrator_uses_the_scorer_and_falls_back_when_it_fails() -> None:
         body = json.loads(request.content)
         if body["dimension"] == "learning":
             return httpx.Response(502, json={"detail": "The scoring model did not return a valid judgment."})
-        return httpx.Response(200, headers={"X-Input-Tokens": "120", "X-Output-Tokens": "32"}, json={
+        headers = {"X-Input-Tokens": "120", "X-Output-Tokens": "32"}
+        if body["dimension"] == "risk":
+            headers["X-Cost-USD"] = "0"
+        return httpx.Response(200, headers=headers, json={
             "score": 5, "confidence": 0.9, "evidence_ids": [body["evidence"][0]["evidence_id"]],
             "reason": "Clean.", "model": "test-model",
         })

@@ -363,3 +363,5 @@ a { color: #215f49; text-underline-offset: 3px; }
 .activity-agents li + li { margin-top: 4px; }
 .activity-agents span:last-child { flex-shrink: 0; }
 .activity-tools { max-height: 10rem; overflow-y: auto; padding-inline-start: 1.4rem; margin-bottom: 0; }
+.operations > .surface + .surface { margin-top: 16px; }
+.operations .surface > .hint { margin-top: 8px; }

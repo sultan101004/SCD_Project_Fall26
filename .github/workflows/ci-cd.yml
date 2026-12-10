@@ -68,10 +68,10 @@ jobs:
         run: |
           docker compose run --rm scout --from-snapshot /app/data/cards-snapshot.jsonl
           docker compose run --rm --entrypoint python scout -m eval.retrieval.evaluate \
-            --knowledge-url http://knowledge:8000 --output /tmp/retrieval.json
+            --knowledge-url http://knowledge:8000 --output /tmp/retrieval.json --publish
       - name: Verify Redis cache behavior
         run: docker compose exec -T orchestrator python - < .github/scripts/smoke_cache.py
-      - name: Check Discover in Chromium
+      - name: Check workflows and Operations in Chromium
         run: |
           python3 -m venv /tmp/idea-browser-test
           /tmp/idea-browser-test/bin/python -m pip install playwright==1.65.3

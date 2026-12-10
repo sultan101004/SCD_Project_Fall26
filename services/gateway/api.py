@@ -34,6 +34,7 @@ from services.discover_contracts import (
     RankedDiscoverResult,
     discover_event_frame,
 )
+from services.evidence_contracts import RetrievalDriftReport
 from services.gateway.compare import compare_runs
 from services.niche_contracts import NicheQuery, NicheReport
 from services.validation_contracts import (
@@ -107,6 +108,7 @@ class ToolsStats(BaseModel):
 class TraceDetails(BaseModel):
     service: str | None = None
     operation: str | None = None
+    dimension: str | None = None
     input_tokens: int | None = None
     output_tokens: int | None = None
     cost_usd: float | None = None
@@ -525,6 +527,14 @@ def create_app(
     async def operations_tools(response: Response) -> ToolsStats:
         response.headers["Cache-Control"] = "no-store"
         return await forward(tools, "GET", "/stats", TypeAdapter(ToolsStats))
+
+    @api.get("/operations/drift")
+    async def operations_drift(response: Response) -> RetrievalDriftReport | None:
+        response.headers["Cache-Control"] = "no-store"
+        return await forward(
+            knowledge, "GET", "/retrieval-drift",
+            TypeAdapter[RetrievalDriftReport | None](RetrievalDriftReport | None),
+        )
 
     @api.get("/operations", include_in_schema=False)
     async def operations() -> FileResponse:

@@ -4,6 +4,7 @@ metadata:
   name: scout
 spec:
   schedule: 23 1 * * *
+  timeZone: Etc/UTC
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 2
   failedJobsHistoryLimit: 2
@@ -33,8 +34,11 @@ spec:
             - -m
             - services.scout.main
             args:
+            - --source
+            - all
             - --depth
             - '1'
+            - --publish-drift
             env:
             - name: TOOL_URL
               value: http://tools:8000
