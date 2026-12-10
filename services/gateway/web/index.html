@@ -54,6 +54,7 @@
           <p class="label" id="idea-label">Sample idea</p>
           <h2 id="idea-title">Loading example…</h2>
           <p class="idea-problem" id="idea-description"></p>
+          <p id="sample-evidence-note">This worked example uses fictional evidence. Choose Find ideas to see public sources.</p>
           <p class="estimate" id="idea-users-row" hidden><strong>Target users</strong> <span id="idea-users"></span></p>
           <p class="estimate" id="idea-estimate" hidden>
             <strong id="estimated-hours"></strong> estimated build hours
@@ -84,7 +85,7 @@
               <p class="hint" id="scoring-budget-hint"></p>
             </div>
             <div class="profile-actions">
-              <button id="validate-button" type="submit">Run validation <span aria-hidden="true">→</span></button>
+              <button id="validate-button" type="submit"><span id="validate-action">Run sample validation</span> <span aria-hidden="true">→</span></button>
               <button class="secondary" id="save-profile-button" type="submit">Save profile</button>
             </div>
             <div class="discover-controls">
@@ -121,6 +122,7 @@
           <span class="pill" id="verdict-badge" hidden></span>
         </header>
         <p id="run-status" class="status-message" role="status" hidden></p>
+        <div id="validation-activity" hidden></div>
         <div class="empty" id="empty-state">
           <p>Your verdict will appear here after you run validation.</p>
           <p>The engine checks the evidence, your hours, risk, and existing alternatives before it calculates a score.</p>
@@ -186,15 +188,11 @@
         <p id="discover-profile" class="hint run-profile"></p>
         <p id="discover-status" class="status-message" role="status"></p>
         <p id="discover-error" class="form-error" role="alert"></p>
-        <details id="discover-progress" class="detail" hidden>
-          <summary>Run progress</summary>
-          <ol id="discover-steps" class="discover-steps"></ol>
-        </details>
+        <div id="discover-activity" hidden></div>
         <details id="discover-debate" class="detail" hidden>
-          <summary>Agent debate and tool calls</summary>
+          <summary>Agent debate</summary>
           <p id="discover-trace" class="hint"></p>
           <ol id="discover-debate-rounds"></ol>
-          <ul id="discover-tool-calls"></ul>
         </details>
         <div id="discover-deep-search" class="detail" hidden>
           <p id="discover-deep-search-note" role="status"></p>
@@ -209,6 +207,26 @@
       </section>
     </div>
   </main>
+  <template id="activity-template">
+    <section class="activity" aria-label="Live activity">
+      <header class="activity-heading">
+        <h3>Live activity</h3>
+        <span class="pill" data-run-state role="status"></span>
+      </header>
+      <dl class="activity-metrics">
+        <div><dt>Running agents</dt><dd data-running></dd></div>
+        <div><dt>Hosted spend</dt><dd data-spend></dd></div>
+        <div><dt>Scorer calls</dt><dd data-calls></dd></div>
+      </dl>
+      <p class="hint" data-usage hidden></p>
+      <ul class="activity-agents" aria-label="Agents" data-agents></ul>
+      <details class="detail" open>
+        <summary>Tool calls</summary>
+        <p class="hint" data-tools-empty>Waiting for tool calls.</p>
+        <ol class="activity-tools" aria-label="Tool call events, latest first" data-tools></ol>
+      </details>
+    </section>
+  </template>
   <dialog class="auth-dialog idea-dialog" id="idea-dialog" aria-labelledby="idea-dialog-title">
     <div class="dialog-header">
       <h2 id="idea-dialog-title">New idea</h2>

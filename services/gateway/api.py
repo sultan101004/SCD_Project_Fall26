@@ -49,6 +49,7 @@ from services.validation_contracts import (
     RunAccepted,
     RunHistory,
     ScoringBudget,
+    ValidationActivity,
     ValidationRequest,
     ValidationRun,
     WhatIfApplied,
@@ -453,6 +454,14 @@ def create_app(
             TypeAdapter(ChallengeOutcome),
             body.model_dump(mode="json"),
             await idea_headers(token),
+        )
+
+    @api.get("/runs/{run_id}/activity")
+    async def run_activity(run_id: UUID, response: Response, token: SessionCookie = None) -> ValidationActivity:
+        response.headers["Cache-Control"] = "no-store"
+        return await forward(
+            orchestrator, "GET", f"/runs/{run_id}/activity", TypeAdapter(ValidationActivity),
+            headers=await run_headers(token),
         )
 
     @api.get("/runs")

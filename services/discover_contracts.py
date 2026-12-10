@@ -143,13 +143,20 @@ class DiscoverToolUpdate(Contract):
     model_calls: Literal[0] = 0
 
 
+class DiscoverAgentUpdate(Contract):
+    type: Literal["agent"] = "agent"
+    stage: str
+    status: Literal["started", "completed", "failed"]
+
+
 class DiscoverFailed(Contract):
     type: Literal["failed"] = "failed"
     message: str = DISCOVER_UNAVAILABLE
 
 
 DiscoverEvent = Annotated[
-    DiscoverProgress | DiscoverComplete | DiscoverFailed | DiscoverToolUpdate, Field(discriminator="type"),
+    DiscoverProgress | DiscoverComplete | DiscoverFailed | DiscoverToolUpdate | DiscoverAgentUpdate,
+    Field(discriminator="type"),
 ]
 
 

@@ -20,6 +20,7 @@ from services.discover_contracts import (
     CritiqueRequest,
     DebateRound,
     DeepSearchStatus,
+    DiscoverAgentUpdate,
     DiscoverComplete,
     DiscoverEvent,
     DiscoverFailed,
@@ -73,6 +74,7 @@ from services.validation_contracts import (
     RunIdea,
     ScoringBudget,
     TerminalRun,
+    ValidationActivity,
     ValidationReplay,
     ValidationRequest,
     ValidationRun,
@@ -240,7 +242,8 @@ def create_app(
             DiscoveryToolCall.model_validate({
                 **event["details"], "status": event["status"], "duration_ms": event["duration_ms"],
             })
-            for event in telemetry.trace(trace_id) if event["stage"] == "tool_call"
+            for event in telemetry.trace(trace_id)
+            if event["stage"] == "tool_call" and event["status"] != "started"
         ]
 
     async def look_for_more(
@@ -391,12 +394,18 @@ def create_app(
             trace_id = uuid4()
             queue: asyncio.Queue[DiscoverEvent | None] = asyncio.Queue()
 
-            def on_tool(notification: dict[str, Any]) -> None:
-                queue.put_nowait(DiscoverToolUpdate(tool_call=DiscoveryToolCall.model_validate(notification)))
+            def on_activity(event: dict[str, Any]) -> None:
+                stage = event["stage"]
+                if stage == "tool_call":
+                    queue.put_nowait(DiscoverToolUpdate(tool_call=DiscoveryToolCall.model_validate({
+                        **event["details"], "status": event["status"], "duration_ms": event["duration_ms"],
+                    })))
+                elif stage in DiscoverStage or stage.startswith("score_"):
+                    queue.put_nowait(DiscoverAgentUpdate(stage=stage, status=event["status"]))
 
             async def produce() -> None:
                 try:
-                    with telemetry.observe_tools(trace_id, on_tool):
+                    with telemetry.observe(trace_id, on_activity):
                         async with aclosing(discover_events(request, trace_id)) as events:
                             async for event in events:
                                 queue.put_nowait(event)
@@ -450,7 +459,7 @@ def create_app(
     async def judge(request: ScoreRequest, run_id: UUID) -> ModelJudgment | None:
         if scorer_url is None:
             return None
-        with telemetry.tool(run_id, "validate", "scorer", "judge_dimension"):
+        with telemetry.tool(run_id, "validate", "scorer", "judge_dimension", dimension=request.dimension.value):
             async with httpx.AsyncClient(
                 base_url=scorer_url, timeout=18, trust_env=False, transport=scorer_transport
             ) as client:
@@ -483,8 +492,10 @@ def create_app(
                         raise ValueError("Run storage returned an unexpected run ID")
                     return
 
-    def local_trace(run_id: UUID) -> WorkflowTrace | None:
-        events = telemetry.trace(run_id)
+    def local_trace(run_id: UUID, *, include_started: bool = False) -> WorkflowTrace | None:
+        events = [
+            event for event in telemetry.trace(run_id) if include_started or event["status"] != "started"
+        ]
         return WorkflowTrace.model_validate({"run_id": run_id, "events": events}) if events else None
 
     async def persist_trace(run_id: UUID, owner: UUID | None) -> None:
@@ -524,9 +535,10 @@ def create_app(
         return card
 
     async def score_parallel(
-        run: ActiveRun, idea: IdeaVersion, evidence: list[Evidence], *, provisional: bool = False,
+        run: ActiveRun, idea: IdeaVersion, evidence: list[Evidence], *, discovery_trace: UUID | None = None,
         previous: CompletedRun | None = None,
     ) -> VerdictRequest:
+        provisional = discovery_trace is not None
         functions = score_functions(run, idea, evidence, provisional_estimate=provisional)
         scores: dict[Dimension, DimensionScore] = {}
         if previous is not None and previous.verdict_input is not None and previous.replay_inputs is not None:
@@ -541,7 +553,9 @@ def create_app(
         async def score_group(role: ScoringRole) -> list[DimensionScore]:
             if not role.needed(cached):
                 return []
-            with telemetry.step(run.run_id, "discover" if provisional else "validate", f"score_{role.name}"):
+            with telemetry.step(
+                discovery_trace or run.run_id, "discover" if discovery_trace else "validate", f"score_{role.name}",
+            ):
                 return await asyncio.to_thread(role.execute, functions, cached)
 
         results = await asyncio.gather(*(score_group(role) for role in SCORING_ROLES))
@@ -560,7 +574,7 @@ def create_app(
             # counting multiple occurrences of the same card as independent sources.
             evidence.insert(0, Evidence.model_validate(gap.model_dump(include=set(Evidence.model_fields))))
         run = ActiveRun(run_id=uuid4(), profile=profile)
-        request = await score_parallel(run, idea, evidence, provisional=True)
+        request = await score_parallel(run, idea, evidence, discovery_trace=trace_id)
         with telemetry.tool(trace_id, "discover", "verdict", "preview"):
             return await request_verdict(request)
 
@@ -709,6 +723,10 @@ def create_app(
             await store_run("POST", "/runs", run, owner)
         except (httpx.HTTPError, ValueError) as exc:
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Could not start a validation run.") from exc
+        if version is not None and approve_hosted and budget.max_calls:
+            telemetry.record(run.run_id, "validate", "hosted_budget", "started", details={
+                "call_limit": budget.max_calls, "estimated_usd": budget.estimated_usd,
+            })
         background.add_task(validate, run, owner, version, approve_hosted, previous)
         return RunAccepted(run_id=run.run_id)
 
@@ -720,12 +738,13 @@ def create_app(
         profile = Profile(goal=submission.goal, available_hours=submission.available_hours)
         return await launch(profile, version, x_run_owner, background, approve_hosted=submission.approve_hosted_scoring)
 
-    async def load_run(run_id: UUID, owner: UUID) -> ValidationRun:
+    async def load_run(run_id: UUID, owner: UUID | None) -> ValidationRun:
+        headers = {"X-Run-Owner": str(owner)} if owner is not None else {}
         try:
             async with httpx.AsyncClient(
                 base_url=profile_url, timeout=2, trust_env=False, transport=profile_transport
             ) as client:
-                response = await client.get(f"/runs/{run_id}", headers={"X-Run-Owner": str(owner)})
+                response = await client.get(f"/runs/{run_id}", headers=headers)
                 response.raise_for_status()
                 return RUN_SCHEMA.validate_json(response.content)
         except httpx.HTTPStatusError as exc:
@@ -735,15 +754,12 @@ def create_app(
         except (httpx.RequestError, ValueError) as exc:
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Could not load this run.") from exc
 
-    @api.get("/runs/{run_id}/trace", response_model_exclude_none=True)
-    async def run_trace(run_id: UUID, x_run_owner: RunOwner = None) -> WorkflowTrace:
-        if x_run_owner is None:
-            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sign in to view your own run trace.")
+    async def stored_trace(run_id: UUID, owner: UUID) -> WorkflowTrace | None:
         try:
             async with httpx.AsyncClient(
                 base_url=profile_url, timeout=2, trust_env=False, transport=profile_transport,
             ) as client:
-                response = await client.get(f"/runs/{run_id}/trace", headers={"X-Run-Owner": str(x_run_owner)})
+                response = await client.get(f"/runs/{run_id}/trace", headers={"X-Run-Owner": str(owner)})
                 if response.status_code != 404:
                     persisted = WorkflowTrace.model_validate_json(response.raise_for_status().content)
                     if persisted.run_id != run_id:
@@ -751,6 +767,25 @@ def create_app(
                     return persisted
         except (httpx.HTTPError, ValueError) as exc:
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Trace storage is unavailable.") from exc
+        return None
+
+    @api.get("/runs/{run_id}/activity")
+    async def run_activity(run_id: UUID, x_run_owner: RunOwner = None) -> ValidationActivity:
+        run = await load_run(run_id, x_run_owner)
+        if run.run_id != run_id:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Run storage returned a different run.")
+        trace = local_trace(run_id, include_started=True)
+        if trace is None and x_run_owner is not None and not isinstance(run, ActiveRun):
+            trace = await stored_trace(run_id, x_run_owner)
+        return ValidationActivity(run=run, trace=trace)
+
+    @api.get("/runs/{run_id}/trace", response_model_exclude_none=True)
+    async def run_trace(run_id: UUID, x_run_owner: RunOwner = None) -> WorkflowTrace:
+        if x_run_owner is None:
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sign in to view your own run trace.")
+        persisted = await stored_trace(run_id, x_run_owner)
+        if persisted is not None:
+            return persisted
 
         # Compatible with in-flight runs and staggered migrations; authenticate before using memory.
         owned = await load_run(run_id, x_run_owner)

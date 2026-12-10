@@ -1,3 +1,4 @@
+import { createActivity } from "./activity.js";
 import { accountReady } from "./auth.js";
 import { runDiscovery, showValidationResults } from "./discover.js";
 import { byId, element, request } from "./dom.js";
@@ -12,6 +13,7 @@ const nicheChoice = byId("discover-niche");
 const dateFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 const historyPanel = byId("history-panel");
 const historyMore = byId("history-more");
+const activity = createActivity("validation-activity");
 const picked = new Set();
 let historyCursor = null;
 let historyRequest = 0;
@@ -140,6 +142,7 @@ async function compareSelected() {
   try {
     renderComparison(await request(`/compare?left=${first}&right=${second}`, { cache: "no-store" }));
     showValidationResults();
+    activity.hide();
     byId("verdict-card").hidden = true;
     byId("verdict-badge").hidden = true;
     byId("empty-state").hidden = true;
@@ -207,10 +210,11 @@ function renderEvidence(card, original) {
     return entry;
   });
   const details = byId("evidence-section");
-  byId("evidence-title").textContent = original ? `Retrieved evidence (${evidence.length})` : "Sample evidence";
+  byId("evidence-title").textContent = original ? `Retrieved evidence (${evidence.length})` : "Fictional sample evidence";
   byId("evidence-summary").textContent = original
-    ? (evidence.length ? "These public results matched terms in your idea." : "No evidence was attached to this run.")
-    : `${card.independent_sources} independent sources across ${card.platforms} platforms in this example.`;
+    ? (evidence.length ? "These public cards were retrieved for this run."
+      : "No public cards matched this idea. Add a specific tool, audience, or problem and run validation again.")
+    : "The sample uses fictional cards to reproduce the worked verdict. Save and validate your own idea to get links to public sources.";
   byId("evidence-list").replaceChildren(...evidence);
   details.hidden = !original && !evidence.length;
   details.open = original && Boolean(evidence.length);
@@ -375,8 +379,8 @@ function renderCard({ run_id: runId, verdict: card, profile, idea, challenged_ru
   badge.textContent = label;
   badge.dataset.tone = tone;
   badge.hidden = false;
-  byId("run-idea").hidden = !idea;
-  byId("run-idea").textContent = idea ? `${describeIdea(idea)}${challengedRun ? " · After a challenge" : ""}` : "";
+  byId("run-idea").hidden = false;
+  byId("run-idea").textContent = idea ? `${describeIdea(idea)}${challengedRun ? " · After a challenge" : ""}` : "Sample run";
   const estimate = idea?.estimated_hours;
   byId("run-profile").textContent = estimate == null
     ? describeProfile(profile)
@@ -485,7 +489,11 @@ async function saveProfile(profile) {
 
 async function awaitRun(runId) {
   for (let attempt = 0; attempt < 75; attempt += 1) {
-    const run = await request(`/runs/${runId}`, { cache: "no-store" });
+    const snapshot = await request(`/runs/${runId}/activity`, { cache: "no-store" }).catch(() => null);
+    const run = snapshot?.run ?? await request(`/runs/${runId}`, { cache: "no-store" });
+    const state = { running: "Running", completed: "Completed", failed: "Failed" }[run.status];
+    if (snapshot) activity.snapshot(snapshot.trace, state);
+    else activity.finish("Unavailable");
     if (run.status === "completed") {
       renderCard(run);
       return;
@@ -501,12 +509,14 @@ async function runValidation(profile, idea) {
   const approveHosted = approval.checked;
   approval.checked = false;
   showValidationResults();
+  activity.start();
   byId("verdict-badge").hidden = true;
   byId("verdict-card").hidden = true;
   byId("empty-state").hidden = true;
   byId("comparison").hidden = true;
   byId("run-status").textContent = idea ? `Searching for evidence for ${describeIdea(idea)}…` : "Checking the sample idea…";
   byId("run-status").hidden = false;
+  byId("verdict-title").focus();
   try {
     const { run_id: runId } = await request("/validate", {
       method: "POST",
@@ -519,6 +529,7 @@ async function runValidation(profile, idea) {
     });
     await awaitRun(runId);
   } catch (error) {
+    activity.finish("Failed");
     byId("empty-state").hidden = false;
     showError(error.message);
     byId("form-error").focus();
@@ -532,6 +543,7 @@ async function viewSavedRun(runId) {
   if (fields.disabled) return;
   fields.disabled = true;
   showValidationResults();
+  activity.hide();
   const status = byId("run-status");
   status.textContent = "Opening saved run…";
   status.hidden = false;
@@ -544,13 +556,18 @@ async function viewSavedRun(runId) {
     if (run.status === "completed") {
       renderCard(run);
       status.hidden = true;
+    } else if (run.status === "running") {
+      activity.start();
+      status.textContent = "Watching this validation run…";
+      await awaitRun(runId);
+      status.hidden = true;
+      loadHistory();
     } else {
-      const explanation = run.status === "failed" ? run.error : "This run is still being checked.";
       const inputs = [run.idea && describeIdea(run.idea), describeProfile(run.profile)].filter(Boolean).join(" · ");
-      status.textContent = `${inputs}. ${explanation}`;
-      if (run.status === "running") loadHistory();
+      status.textContent = `${inputs}. ${run.error}`;
     }
   } catch (error) {
+    activity.finish("Failed");
     status.textContent = error.message;
   } finally {
     fields.disabled = false;
@@ -588,15 +605,18 @@ form.addEventListener("submit", async (event) => {
 historyMore.addEventListener("click", () => loadHistory(true));
 document.addEventListener("whatif-applied", async ({ detail }) => {
   showValidationResults();
+  activity.start();
   byId("verdict-badge").hidden = true;
   byId("verdict-card").hidden = true;
   byId("empty-state").hidden = true;
   showError("");
   byId("run-status").textContent = "Scoring the new version…";
   byId("run-status").hidden = false;
+  byId("verdict-title").focus();
   try {
     await awaitRun(detail.runId);
   } catch (error) {
+    activity.finish("Failed");
     byId("empty-state").hidden = false;
     showError(error.message);
   } finally {

@@ -6,6 +6,7 @@ from pydantic import HttpUrl, TypeAdapter
 
 from services.critic.api import app as critic_app
 from services.discover_contracts import (
+    DiscoverAgentUpdate,
     DiscoverComplete,
     DiscoverEvent,
     DiscoverFailed,
@@ -154,6 +155,8 @@ def test_discover_passes_a_cited_plan_through_gateway_and_respects_hours() -> No
             calls = [event.tool_call for event in events if isinstance(event, DiscoverToolUpdate)]
             assert calls[0].status == "started" and calls[0].duration_ms is None
             assert calls[1].status == "completed" and calls[1].duration_ms is not None
+            assert [event.status for event in events if isinstance(event, DiscoverAgentUpdate)
+                    and event.stage == "score_risk"] == ["started", "completed"]
             completed = events[-1]
             assert isinstance(completed, DiscoverComplete)
             assert completed.result.candidates[0].draft == candidate.draft
@@ -214,9 +217,10 @@ def test_discovery_reports_a_terminal_failure_in_both_response_modes() -> None:
             response = await client.post("/discover", json=body)
             assert response.status_code == 503
             events = read_events(await client.post("/discover/events", json=body))
-            assert [event for event in events if not isinstance(event, DiscoverToolUpdate)] == [
+            assert [event for event in events if not isinstance(event, (DiscoverAgentUpdate, DiscoverToolUpdate))] == [
                 DiscoverProgress(stage=DiscoverStage.EVIDENCE), DiscoverFailed()
             ]
+            assert [event.status for event in events if isinstance(event, DiscoverAgentUpdate)] == ["started", "failed"]
             assert [event.tool_call.status for event in events if isinstance(event, DiscoverToolUpdate)] == [
                 "started", "failed"
             ]

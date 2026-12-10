@@ -25,17 +25,41 @@ def test_validation_trace_is_visible_only_to_the_run_owner() -> None:
         run = saved.get(request.url.path.rsplit("/", 1)[-1])
         return httpx.Response(200, json=run) if run is not None else httpx.Response(404)
 
-    app = create_app(
-        "http://verdict", httpx.ASGITransport(app=verdict_app),
-        profile_transport=httpx.MockTransport(profile),
-    )
-
     async def exercise() -> None:
+        called = asyncio.Event()
+        release = asyncio.Event()
+        verdict = httpx.ASGITransport(app=verdict_app)
+
+        async def hold_verdict(request: httpx.Request) -> httpx.Response:
+            called.set()
+            await release.wait()
+            return await verdict.handle_async_request(request)
+
+        app = create_app(
+            "http://verdict", httpx.MockTransport(hold_verdict), profile_transport=httpx.MockTransport(profile),
+        )
         async with httpx.AsyncClient(base_url="http://orchestrator", transport=httpx.ASGITransport(app=app)) as client:
-            response = await client.post("/validate", json={
+            launch = asyncio.create_task(client.post("/validate", json={
                 "goal": "portfolio", "available_hours": 120,
-            }, headers={"X-Run-Owner": owner})
+            }, headers={"X-Run-Owner": owner}))
+            try:
+                await asyncio.wait_for(called.wait(), timeout=5)
+                run = next(iter(saved))
+                path = f"/runs/{run}/activity"
+                assert (await client.get(path)).status_code == 404
+                assert (await client.get(path, headers={"X-Run-Owner": str(uuid4())})).status_code == 404
+                active = (await client.get(path, headers={"X-Run-Owner": owner})).json()
+                assert active["run"]["status"] == "running"
+                assert [(e["stage"], e["status"]) for e in active["trace"]["events"]] == [
+                    ("verdict", "started"), ("tool_call", "started"),
+                ]
+            finally:
+                release.set()
+                response = await launch
             run = response.json()["run_id"]
+            finished = (await client.get(path, headers={"X-Run-Owner": owner})).json()
+            assert finished["run"]["status"] == "completed"
+            assert [e["status"] for e in finished["trace"]["events"]] == ["started", "started", "completed", "completed"]
             trace = f"/runs/{run}/trace"
             assert (await client.get(trace)).status_code == 401
             assert (await client.get(trace, headers={"X-Run-Owner": str(uuid4())})).status_code == 404

@@ -79,7 +79,7 @@ def test_orchestrator_uses_the_scorer_and_falls_back_when_it_fails() -> None:
             "http://verdict", transport=httpx.ASGITransport(app=verdict_app), profile_transport=profile_transport,
             knowledge_transport=httpx.MockTransport(lambda _: httpx.Response(200, json=evidence)),
             scorer_url="http://scorer" if scorer else None, scorer_transport=scorer,
-            scoring_budget=ScoringBudget(max_calls=max_calls),
+            scoring_budget=ScoringBudget(max_calls=max_calls, estimated_usd=0.01),
         )
         gateway = create_gateway(
             "http://orchestrator", transport=httpx.ASGITransport(app=orchestrator), profile_transport=profile_transport
@@ -93,6 +93,20 @@ def test_orchestrator_uses_the_scorer_and_falls_back_when_it_fails() -> None:
             })
             finished = await client.get(accepted.headers["Location"])
             completed = CompletedRun.model_validate_json(finished.content)
+            activity = await client.get(f'{accepted.headers["Location"]}/activity')
+            assert activity.status_code == 200, activity.text
+            assert activity.headers["Cache-Control"] == "no-store"
+            events = activity.json()["trace"]["events"]
+            budgets = [event["details"] for event in events if event["stage"] == "hosted_budget"]
+            if approve and scorer:
+                assert budgets[0]["call_limit"] == max_calls and budgets[0]["estimated_usd"] == 0.01
+                usage = [event["details"] for event in events if event["stage"] == "scorer_usage"]
+                assert usage and all(
+                    row["input_tokens"] == 120 and row["output_tokens"] == 32 and row["cost_usd"] is None
+                    for row in usage
+                )
+            else:
+                assert not budgets
             result = await asyncio.to_thread(replay, completed, read_rules(DEFAULT_RULES))
             assert result["exact_match"] is True and result["upstream_inputs_match"] is True
             return {row.dimension.value: row for row in completed.verdict.scores}
@@ -101,7 +115,7 @@ def test_orchestrator_uses_the_scorer_and_falls_back_when_it_fails() -> None:
         body = json.loads(request.content)
         if body["dimension"] == "learning":
             return httpx.Response(502, json={"detail": "The scoring model did not return a valid judgment."})
-        return httpx.Response(200, json={
+        return httpx.Response(200, headers={"X-Input-Tokens": "120", "X-Output-Tokens": "32"}, json={
             "score": 5, "confidence": 0.9, "evidence_ids": [body["evidence"][0]["evidence_id"]],
             "reason": "Clean.", "model": "test-model",
         })

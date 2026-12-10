@@ -1,3 +1,4 @@
+import { createActivity } from "./activity.js";
 import { byId, element, externalLink } from "./dom.js";
 import { openDiscoveredIdea } from "./ideas.js";
 import { describeProfile, formatter, verdicts } from "./result-format.js";
@@ -6,8 +7,7 @@ const panel = byId("discover-results");
 const validation = byId("validation-results");
 const status = byId("discover-status");
 const error = byId("discover-error");
-const progress = byId("discover-progress");
-const steps = byId("discover-steps");
+const activity = createActivity("discover-activity", { discovery: true });
 const signIn = byId("discover-sign-in");
 const list = byId("discover-candidates");
 const exclusions = byId("discover-exclusions");
@@ -18,11 +18,11 @@ const emptyReasons = {
   all_candidates_rejected: "The cited alternatives already cover the ideas we found.",
 };
 
-const progressStages = {
-  evidence: ["Find niche evidence", "Looking for problems in the collected evidence…"],
-  ideation: ["Draft project ideas", "Drafting ideas that fit your goal and hours…"],
-  critique: ["Check existing alternatives", "Checking whether existing tools cover each idea…"],
-  validation: ["Preview and rank verdicts", "Checking the surviving ideas and ranking the results…"],
+const progressMessages = {
+  evidence: "Looking for problems in the collected evidence…",
+  ideation: "Drafting ideas that fit your goal and hours…",
+  critique: "Checking whether existing tools cover each idea…",
+  validation: "Checking the surviving ideas and ranking the results…",
 };
 
 const featureLabels = {
@@ -101,24 +101,6 @@ function candidateRow(candidate, canSave) {
   return row;
 }
 
-function finishStep(state) {
-  const current = steps.querySelector("[aria-current='step']");
-  if (!current) return;
-  current.removeAttribute("aria-current");
-  current.lastElementChild.textContent = state;
-}
-
-function startStep(stage) {
-  const [label, message] = progressStages[stage];
-  finishStep("Done");
-  const row = element("li");
-  row.setAttribute("aria-current", "step");
-  row.append(element("span", label), element("span", "In progress", "hint"));
-  steps.append(row);
-  progress.hidden = false;
-  status.textContent = message;
-}
-
 async function streamDiscovery(profile, niche, approveDeepSearch) {
   const response = await fetch("/discover/events", {
     method: "POST",
@@ -144,8 +126,12 @@ async function streamDiscovery(profile, niche, approveDeepSearch) {
         boundary = buffer.indexOf("\n\n");
         if (!frame.startsWith("data: ")) continue;
         const event = JSON.parse(frame.slice(6));
-        if (event.type === "progress") startStep(event.stage);
-        if (event.type === "tool" && event.tool_call) recordLiveTool(event.tool_call);
+        if (event.type === "progress") status.textContent = progressMessages[event.stage];
+        if (event.type === "agent") activity.add(event);
+        if (event.type === "tool") {
+          const { status, duration_ms, ...details } = event.tool_call;
+          activity.add({ stage: "tool_call", status, duration_ms, details });
+        }
         if (event.type === "complete") return event.result;
         if (event.type === "failed") throw new Error(event.message);
       }
@@ -155,22 +141,10 @@ async function streamDiscovery(profile, niche, approveDeepSearch) {
   }
 }
 
-function toolLabel(call) {
-  const timing = call.duration_ms == null ? "" : ` (${call.duration_ms} ms)`;
-  return `${call.service} · ${call.operation}: ${call.status}${timing}`;
-}
-
-function recordLiveTool(call) {
-  byId("discover-debate").hidden = false;
-  const list = byId("discover-tool-calls");
-  list.append(element("li", toolLabel(call), "hint"));
-  while (list.children.length > 24) list.firstElementChild.remove();
-}
-
 function renderAgentEvidence(result, approve) {
-  const { debate = [], trace_id, tool_calls = [], deep_search } = result;
+  const { debate = [], trace_id, deep_search } = result;
   const debatePanel = byId("discover-debate");
-  debatePanel.hidden = !(debate.length || tool_calls.length);
+  debatePanel.hidden = !(debate.length || trace_id);
   byId("discover-trace").textContent = trace_id ? `Run trace: ${trace_id}` : "";
   byId("discover-debate-rounds").replaceChildren(...debate.map((round) => {
     const row = element("li");
@@ -183,9 +157,6 @@ function renderAgentEvidence(result, approve) {
     );
     return row;
   }));
-  byId("discover-tool-calls").replaceChildren(...tool_calls.map((call) => element(
-    "li", toolLabel(call), "hint",
-  )));
   const deepPanel = byId("discover-deep-search");
   const deepButton = byId("discover-deep-search-approve");
   deepPanel.hidden = !(deep_search?.approval_required || deep_search?.approved);
@@ -205,9 +176,7 @@ export async function runDiscovery(profile, niche, nicheLabel, canSave, approveD
   list.replaceChildren();
   exclusions.hidden = true;
   exclusions.open = false;
-  progress.hidden = true;
-  progress.open = true;
-  steps.replaceChildren();
+  activity.start();
   byId("discover-debate").open = false;
   renderAgentEvidence({}, null);
   error.textContent = "";
@@ -220,8 +189,7 @@ export async function runDiscovery(profile, niche, nicheLabel, canSave, approveD
     const result = await streamDiscovery(profile, niche, approveDeepSearch);
     const { candidates, rejected, reason } = result;
     renderAgentEvidence(result, () => runDiscovery(profile, niche, nicheLabel, canSave, true));
-    finishStep("Done");
-    progress.open = false;
+    activity.finish("Completed");
     list.replaceChildren(...candidates.map((candidate) => candidateRow(candidate, canSave)));
     list.hidden = !candidates.length;
     signIn.hidden = canSave || !candidates.length;
@@ -241,7 +209,7 @@ export async function runDiscovery(profile, niche, nicheLabel, canSave, approveD
       exclusions.hidden = false;
     }
   } catch (failure) {
-    finishStep("Stopped");
+    activity.finish("Stopped");
     status.hidden = true;
     error.textContent = failure.name === "TimeoutError" ? "Discover timed out. Try again." : failure.message;
   }

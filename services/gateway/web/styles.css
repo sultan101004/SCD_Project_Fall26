@@ -291,9 +291,6 @@ a { color: #215f49; text-underline-offset: 3px; }
 .discover-heading button { flex: 0 1 auto; }
 #discover-error:empty { display: none; }
 .discover-count { margin-top: 8px; }
-.discover-steps { margin: 8px 0 0; padding-inline-start: 1.5rem; }
-.discover-steps li > span + span { margin-inline-start: 8px; }
-.discover-steps [aria-current="step"] { font-weight: 650; }
 #discover-sign-in { margin-top: 12px; }
 .discover-list {
   display: grid;
@@ -343,3 +340,26 @@ a { color: #215f49; text-underline-offset: 3px; }
   width: auto;
   margin: 0;
 }
+
+.activity {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #f7faf5;
+  margin-block: 14px;
+  padding: 14px;
+}
+.activity-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.activity-heading h3 { font-size: 1rem; }
+.activity-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 10px 0 8px;
+}
+.activity-metrics dt { color: var(--muted); font-size: .75rem; }
+.activity-metrics dd { margin: 0; font-weight: 650; font-size: .9rem; }
+.activity-agents { list-style: none; padding: 0; margin: 8px 0 0; }
+.activity-agents li { display: flex; justify-content: space-between; gap: 8px; font-size: .86rem; }
+.activity-agents li + li { margin-top: 4px; }
+.activity-agents span:last-child { flex-shrink: 0; }
+.activity-tools { max-height: 10rem; overflow-y: auto; padding-inline-start: 1.4rem; margin-bottom: 0; }

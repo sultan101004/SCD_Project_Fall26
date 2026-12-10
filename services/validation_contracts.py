@@ -170,12 +170,13 @@ class WorkflowTraceDetails(Contract):
     cost_usd: None = None  # This implementation has no provider billing receipt.
     call_limit: Annotated[int, Field(ge=0, le=6)] | None = None
     calls: Annotated[int, Field(ge=0, le=6)] | None = None
+    estimated_usd: Annotated[float, Field(ge=0, allow_inf_nan=False)] | None = None
 
 
 class WorkflowTraceEvent(RunAccepted):
     workflow: Literal["validate"]
     stage: TraceStage
-    status: Literal["completed", "failed", "blocked"]
+    status: Literal["started", "completed", "failed", "blocked"]
     time: AwareDatetime
     duration_ms: Annotated[float, Field(ge=0, allow_inf_nan=False)] | None = None
     details: WorkflowTraceDetails | None = None
@@ -189,6 +190,11 @@ class WorkflowTrace(RunAccepted):
         if any(event.run_id != self.run_id for event in self.events):
             raise ValueError("Every trace event must refer to this run.")
         return self
+
+
+class ValidationActivity(Contract):
+    run: ValidationRun
+    trace: WorkflowTrace | None = None
 
 
 class RunSummary(RunInputs):
