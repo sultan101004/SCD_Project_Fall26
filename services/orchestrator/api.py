@@ -471,12 +471,16 @@ def create_app(
 
                 input_tokens = usage("X-Input-Tokens")
                 output_tokens = usage("X-Output-Tokens")
+                token_usage_complete = None
+                if input_tokens is not None and output_tokens is not None:
+                    token_usage_complete = response.headers.get("X-Token-Usage-Complete") != "0"
                 cost = response.headers.get("X-Cost-USD", "")
                 cost_usd = float(cost) if re.fullmatch(r"[0-9]{1,9}(?:\.[0-9]{1,9})?", cost) else None
                 if response.is_success or any(value is not None for value in (input_tokens, output_tokens, cost_usd)):
                     telemetry.record(run_id, "validate", "scorer_usage", "completed", details={
                         "dimension": request.dimension.value, "input_tokens": input_tokens,
-                        "output_tokens": output_tokens, "cost_usd": cost_usd,
+                        "output_tokens": output_tokens, "token_usage_complete": token_usage_complete,
+                        "cost_usd": cost_usd,
                     })
                 response.raise_for_status()
                 return ModelJudgment.model_validate_json(response.content)

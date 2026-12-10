@@ -27,7 +27,7 @@ const tools = {
 const toolStates = { started: "Started", completed: "Completed", failed: "Failed" };
 const number = new Intl.NumberFormat("en-US");
 const dollars = new Intl.NumberFormat("en-US", {
-  style: "currency", currency: "USD", maximumFractionDigits: 6,
+  style: "currency", currency: "USD", maximumFractionDigits: 9,
 });
 export const validationStates = { running: "Running", completed: "Completed", failed: "Failed" };
 
@@ -132,6 +132,7 @@ export function createActivity(id, { discovery = false } = {}) {
       const output = measured.reduce((count, row) => count + row.output_tokens, 0);
       notes.push(`${number.format(input)} input · ${number.format(output)} output tokens reported`);
       if (measured.length < used) notes.push(`Usage reported for ${measured.length} of ${used} calls`);
+      if (measured.some((row) => row.token_usage_complete === false)) notes.push("Some model attempts did not report tokens");
     }
     find("usage").hidden = !notes.length;
     find("usage").textContent = notes.join(". ");

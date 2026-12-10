@@ -167,6 +167,7 @@ class WorkflowTraceDetails(Contract):
     dimension: Dimension | None = None
     input_tokens: TraceStat | None = None
     output_tokens: TraceStat | None = None
+    token_usage_complete: bool | None = None
     cost_usd: Annotated[float, Field(ge=0, allow_inf_nan=False)] | None = None
     call_limit: Annotated[int, Field(ge=0, le=6)] | None = None
     calls: Annotated[int, Field(ge=0, le=6)] | None = None

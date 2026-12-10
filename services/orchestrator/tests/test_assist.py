@@ -104,6 +104,7 @@ def test_orchestrator_uses_the_scorer_and_falls_back_when_it_fails() -> None:
                 assert usage and all(
                     row["input_tokens"] == 120 and row["output_tokens"] == 32
                     and row["cost_usd"] == (0.0 if row["dimension"] == "risk" else None)
+                    and row["token_usage_complete"] == (row["dimension"] != "risk")
                     for row in usage
                 )
             else:
@@ -118,7 +119,7 @@ def test_orchestrator_uses_the_scorer_and_falls_back_when_it_fails() -> None:
             return httpx.Response(502, json={"detail": "The scoring model did not return a valid judgment."})
         headers = {"X-Input-Tokens": "120", "X-Output-Tokens": "32"}
         if body["dimension"] == "risk":
-            headers["X-Cost-USD"] = "0"
+            headers.update({"X-Cost-USD": "0", "X-Token-Usage-Complete": "0"})
         return httpx.Response(200, headers=headers, json={
             "score": 5, "confidence": 0.9, "evidence_ids": [body["evidence"][0]["evidence_id"]],
             "reason": "Clean.", "model": "test-model",

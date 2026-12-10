@@ -46,9 +46,10 @@ def create_app(
             result = await judge(fallback, request, on_usage=usages.append)
         receipt_headers = {"X-Cost-USD": "0"} if local_only else {}
         complete = [usage for usage in usages if usage is not None]
-        if complete and len(complete) == len(usages):
+        if complete:
             receipt_headers["X-Input-Tokens"] = str(sum(item[0] for item in complete))
             receipt_headers["X-Output-Tokens"] = str(sum(item[1] for item in complete))
+            receipt_headers["X-Token-Usage-Complete"] = "1" if len(complete) == len(usages) else "0"
         if result is None:
             logger.warning("The scoring model gave no valid judgment for %s", request.dimension.value)
             raise HTTPException(

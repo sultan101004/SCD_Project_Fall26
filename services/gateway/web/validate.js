@@ -316,6 +316,7 @@ function attachRunTrace(runId, canInspect) {
           details.dimension && `dimension: ${details.dimension}`,
           details.input_tokens != null && `input tokens: ${details.input_tokens}`,
           details.output_tokens != null && `output tokens: ${details.output_tokens}`,
+          details.token_usage_complete === false && "partial token count",
           details.cost_usd != null && `cost USD: ${details.cost_usd}`,
           details.call_limit != null && `call limit: ${details.call_limit}`,
           details.calls != null && `calls: ${details.calls}`,

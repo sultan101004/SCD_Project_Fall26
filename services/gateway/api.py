@@ -111,6 +111,7 @@ class TraceDetails(BaseModel):
     dimension: str | None = None
     input_tokens: int | None = None
     output_tokens: int | None = None
+    token_usage_complete: bool | None = None
     cost_usd: float | None = None
     call_limit: int | None = None
     calls: int | None = None

@@ -171,10 +171,11 @@ def test_returns_measured_tokens_but_not_unverified_billed_cost() -> None:
     assert response.status_code == 200
     assert response.headers["X-Input-Tokens"] == "42"
     assert response.headers["X-Output-Tokens"] == "14"
+    assert response.headers["X-Token-Usage-Complete"] == "1"
     assert "X-Cost-USD" not in response.headers
 
 
-def test_uses_hosted_fallback_but_does_not_invent_tokens_for_failed_local_attempts() -> None:
+def test_reports_partial_tokens_when_a_local_attempt_fails_before_hosted_fallback() -> None:
     from services.scorer.judge import CompletionReceipt
 
     class Unavailable:
@@ -200,8 +201,9 @@ def test_uses_hosted_fallback_but_does_not_invent_tokens_for_failed_local_attemp
     response = asyncio.run(request())
     assert response.status_code == 200
     assert response.json()["model"] == "hosted-test-fake"
-    assert "X-Input-Tokens" not in response.headers
-    assert "X-Output-Tokens" not in response.headers
+    assert response.headers["X-Input-Tokens"] == "42"
+    assert response.headers["X-Output-Tokens"] == "14"
+    assert response.headers["X-Token-Usage-Complete"] == "0"
 
 
 def test_fixed_tools_relay_rejects_unapproved_call_and_preserves_real_receipt() -> None:
