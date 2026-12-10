@@ -24,7 +24,7 @@ const tools = {
   skeptic_critic: "Skeptic and critic",
 };
 
-const states = { started: "Running", completed: "Completed", failed: "Failed" };
+const toolStates = { started: "Started", completed: "Completed", failed: "Failed" };
 const number = new Intl.NumberFormat("en-US");
 const dollars = new Intl.NumberFormat("en-US", {
   style: "currency", currency: "USD", maximumFractionDigits: 6,
@@ -34,7 +34,7 @@ function toolRow(event) {
   const { service, operation, dimension } = event.details;
   const subject = dimension ? ` (${dimension.replaceAll("_", " ")})` : "";
   const duration = event.duration_ms == null ? "" : ` · ${number.format(event.duration_ms)} ms`;
-  return element("li", `${tools[service] ?? service} · ${operation.replaceAll("_", " ")}${subject} · ${states[event.status]}${duration}`);
+  return element("li", `${tools[service] ?? service} · ${operation.replaceAll("_", " ")}${subject} · ${toolStates[event.status]}${duration}`);
 }
 
 export function createActivity(id, { discovery = false } = {}) {
