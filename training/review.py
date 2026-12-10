@@ -56,10 +56,10 @@ def enter_label() -> dict[str, Any]:
     }
 
 
-def review(path: Path, reviewer: str, limit: int | None = None, *, blind: bool = False) -> int:
+def review(path: Path, reviewer: str, limit: int | None = None, *, blind: bool = False, split: str = "review") -> int:
     rows = read_rows(path)
-    if any(row["split"] != "review" for row in rows):
-        raise ValueError("Select the separate held-out review file.")
+    if any(row["split"] != split for row in rows):
+        raise ValueError(f"Select the separate {split} review file.")
     pending = [row for row in rows if not row["reviewed_by"]]
     checked = 0
     for row in pending:
@@ -107,13 +107,14 @@ def main() -> None:
     parser.add_argument("review_file", type=Path)
     parser.add_argument("--reviewer", required=True)
     parser.add_argument("--limit", type=int)
+    parser.add_argument("--split", choices=["train", "review"], default="review")
     parser.add_argument("--blind", action="store_true", help="Hide model drafts; record only independently entered scores.")
     args = parser.parse_args()
     if not args.reviewer.strip() or (args.limit is not None and args.limit < 1):
         parser.error("Use a reviewer name and a positive limit.")
     with label_file_lock(args.review_file):
         try:
-            checked = review(args.review_file, args.reviewer.strip(), args.limit, blind=args.blind)
+            checked = review(args.review_file, args.reviewer.strip(), args.limit, blind=args.blind, split=args.split)
         except (EOFError, KeyboardInterrupt):
             raise SystemExit("\nStopped. Previously checked rows are saved.") from None
         except ValueError as error:

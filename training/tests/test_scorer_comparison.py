@@ -32,10 +32,15 @@ def test_fallback_model_response_is_excluded():
     row = sample()
     response = row["label"] | {"model": "hosted-fallback"}
     transport = httpx.MockTransport(lambda _: httpx.Response(200, json=response))
-    metrics, results = compare("http://local", [row], "tuned", transport=transport)
+    attempts = {}
+    metrics, results = compare("http://local", [row], "tuned", transport=transport, attempts=attempts)
     assert metrics["valid_response_rate"] == 1
     assert metrics["unexpected_model_responses_excluded"] == 1
     assert results == {}
+    attempt = next(iter(attempts.values()))
+    assert attempt["status"] == "wrong_model"
+    assert attempt["observed_model"] == "hosted-fallback"
+    assert attempt["latency_ms"] >= 0
 
 
 def test_shared_sample_needed_for_a_conclusion_and_regression_is_grounded():

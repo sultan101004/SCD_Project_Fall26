@@ -47,6 +47,7 @@ def checked_holdout(review: Path, training: Path) -> list[dict[str, Any]]:
 def compare(
     url: str, rows: list[dict[str, Any]], expected_model: str,
     *, transport: httpx.BaseTransport | None = None,
+    attempts: dict[str, dict[str, Any]] | None = None,
 ) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
     observations = {}
     latencies = []
@@ -56,28 +57,45 @@ def compare(
         for row in rows:
             request = ScoreRequest.model_validate(row["request"])
             expected = ModelJudgment.model_validate(row["label"])
+            identifier = f"{row['idea_id']}:{request.dimension.value}"
+            attempt = {"expected_score": expected.score, "human_citations": expected.evidence_ids,
+                       "rubric_version": request.rubric_version, "status": "request_failed"}
+            if attempts is not None:
+                attempts[identifier] = attempt
             started = monotonic()
             try:
                 response = client.post("/score", json=request.model_dump(mode="json")).raise_for_status()
                 observed = ModelJudgment.model_validate_json(response.content)
-            except (httpx.HTTPError, ValidationError):
+            except httpx.HTTPStatusError as error:
+                attempt["http_status"] = error.response.status_code
+                continue
+            except httpx.RequestError:
+                continue
+            except ValidationError:
+                attempt["status"] = "invalid_response"
                 continue
             finally:
-                latencies.append(round((monotonic() - started) * 1000))
+                latency = round((monotonic() - started) * 1000)
+                latencies.append(latency)
+                attempt["latency_ms"] = latency
             valid += 1
+            attempt["observed_model"] = observed.model
             if observed.model != expected_model:
+                attempt["status"] = "wrong_model"
                 wrong_model += 1
                 continue
             try:
                 checked_label(request, observed.model_dump(mode="json"))
             except ValueError:
+                attempt["status"] = "invalid_judgment"
                 continue
             error = abs(expected.score - observed.score)
-            observations[f"{row['idea_id']}:{request.dimension.value}"] = {
+            observations[identifier] = {
                 "observed_score": observed.score, "expected_score": expected.score,
                 "absolute_error": error, "rubric_version": request.rubric_version,
                 "observed_citations": observed.evidence_ids, "human_citations": expected.evidence_ids,
             }
+            attempt.update(observations[identifier], status="scored")
     errors = [float(item["absolute_error"]) for item in observations.values()]
     return {
         "model": expected_model,
@@ -146,12 +164,14 @@ def main() -> None:
         raise SystemExit(str(exc)) from exc
     reports = {}
     observations = {}
+    attempts: dict[str, dict[str, dict[str, Any]]] = {name: {} for name in kinds}
     for name in kinds:
-        reports[name], observations[name] = compare(destinations[name], rows, models[name])
+        reports[name], observations[name] = compare(destinations[name], rows, models[name], attempts=attempts[name])
     report = summarize(reports, observations) | {
         "review_sha256": hashlib.sha256(args.review.read_bytes()).hexdigest(),
         "training_sha256": hashlib.sha256(args.training.read_bytes()).hexdigest(),
         "checked_rows": len(rows),
+        "per_example": attempts,
     }
     with args.output.open("x", encoding="utf-8") as file:
         json.dump(report, file, indent=2)

@@ -1,5 +1,7 @@
 # Hosted scoring and CUDA training
 
+[Section E draft workflow, blank review packets and verification](../output/section-e/README.md)
+
 `data/train.jsonl` contains 384 draft scoring requests across 64 benchmark ideas. `data/review.jsonl` contains 72 requests across 12 separate ideas. Both use public evidence from the committed snapshot and start with empty labels.
 
 ## Exercise the pipeline with synthetic fixtures

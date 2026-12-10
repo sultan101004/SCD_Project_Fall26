@@ -1,0 +1,40 @@
+{
+  "train": {
+    "source_file": "training/data/train.jsonl",
+    "source_sha256": "ed69e6cf9f4e5d12cf293b2fcda2aeccef484aede5f3f77b5c17df55f659dbe4",
+    "audited_file": "training/data/train-labelled.jsonl",
+    "audited_sha256": "114337277e542f2717192f1467ff18185da8b50b960a7e07d9c5b2ea93d6b648",
+    "requests": 384,
+    "ideas": 64,
+    "labelled": 3,
+    "labels_by_model": {
+      "openai/gpt-oss-120b": 3
+    },
+    "review_records": 0,
+    "review_records_by_name": {},
+    "review_checks_remaining": 60,
+    "threshold": 300,
+    "remaining": 297
+  },
+  "review": {
+    "source_file": "training/data/review.jsonl",
+    "source_sha256": "d8d8c5e76cc69347563b259e328f612ff034d100187211d29b65c7f20cdaa201",
+    "audited_file": "training/data/review-labelled.jsonl",
+    "audited_sha256": "dc5a88de620e5abe1c76c67912a2f86f7a32dbc9e3cd9ad563197796d83c6be2",
+    "requests": 72,
+    "ideas": 12,
+    "labelled": 3,
+    "labels_by_model": {
+      "openai/gpt-oss-120b": 3
+    },
+    "review_records": 0,
+    "review_records_by_name": {},
+    "review_checks_remaining": 60,
+    "threshold": 60,
+    "remaining": 60
+  },
+  "overlap": {
+    "ideas": [],
+    "cards": []
+  }
+}

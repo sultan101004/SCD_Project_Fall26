@@ -154,16 +154,25 @@ async def label_judgment(
 
 
 def export(source: Path, output: Path, review: bool) -> None:
+    from .review import checked_label
+
+    if source.resolve() == output.resolve():
+        raise ValueError("Export must use a separate output file.")
     selected = []
+    seen = set()
     for row in read_rows(source):
         if row["split"] != ("review" if review else "train"):
             raise ValueError("Training and review inputs must use separate ideas.")
-        if row["label"] is None or (review and not row["reviewed_by"]):
-            continue
         request = ScoreRequest.model_validate(row["request"])
-        result = ModelJudgment.model_validate(row["label"])
-        if not set(result.evidence_ids) <= {card.evidence_id for card in request.evidence}:
-            raise ValueError(f"Invalid citation for {row['idea_id']} / {request.dimension}")
+        idea_id = row["idea_id"]
+        identifier = (idea_id, request.dimension.value)
+        if not isinstance(idea_id, str) or not idea_id.strip() or identifier in seen:
+            raise ValueError(f"Invalid or duplicate example: {identifier}")
+        seen.add(identifier)
+        reviewer = row["reviewed_by"]
+        if row["label"] is None or (review and not (isinstance(reviewer, str) and reviewer.strip())):
+            continue
+        result = checked_label(request, row["label"])
         example = {
             "idea_id": row["idea_id"],
             "messages": [
@@ -172,8 +181,9 @@ def export(source: Path, output: Path, review: bool) -> None:
                 {"role": "assistant", "content": result.model_dump_json(exclude={"model"})},
             ],
         }
-        if origin := row.get("label_origin"):
-            example["label_origin"] = origin
+        for field in ("label_origin", "label_provenance"):
+            if row.get(field):
+                example[field] = row[field]
         selected.append(example)
     minimum = 60 if review else 300
     if len(selected) < minimum:
