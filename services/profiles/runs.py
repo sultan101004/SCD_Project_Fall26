@@ -17,7 +17,7 @@ from services.validation_contracts import (
 )
 
 ACTIVE_LIMIT = 100
-RUN_TIMEOUT_SECONDS = 30
+RUN_TIMEOUT_SECONDS = 70
 GUEST_HISTORY_LIMIT = 100
 HISTORY_PAGE_SIZE = 20
 RUN_TIMEOUT_MESSAGE = "This run stopped before it could finish. Start a new validation."

@@ -34,6 +34,11 @@ def test_postgres_trace_migration_ownership_and_cascade() -> None:
         )
     try:
         assert first.start(owner, ActiveRun(run_id=run_id, profile=profile))
+        with database.connect() as connection:
+            connection.execute(
+                "UPDATE validation_runs SET started_at = now() - interval '45 seconds' WHERE run_id = %s", (run_id,),
+            )
+        assert isinstance(first.read(owner, run_id), ActiveRun)
         assert not first.save_trace(owner, trace)
         assert first.finish(owner, FailedRun(run_id=run_id, profile=profile, error="Synthetic test."))
         assert not first.save_trace(stranger, trace)
